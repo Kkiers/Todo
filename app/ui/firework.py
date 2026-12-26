@@ -1,106 +1,71 @@
-"""完成任务庆祝特效：简约烟花 / 彩屑飘落。"""
+"""完成任务庆祝特效：超新星爆发（宇宙主题）。"""
 
 from __future__ import annotations
 
 import math
 import random
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable
 
 from PyQt6.QtCore import QPoint, QPointF, QRect, Qt, QTimer
-from PyQt6.QtGui import QColor, QPainter, QPen
+from PyQt6.QtGui import QColor, QPainter, QRadialGradient
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from app.ui import theme
 
 MAX_ACTIVE_OVERLAYS = 2
-_active_overlays: list["FireworkOverlay"] = []
+_active_overlays: list["SupernovaOverlay"] = []
 
 
 @dataclass
-class Particle:
+class Spark:
     x: float
     y: float
     vx: float
     vy: float
     life: float
     max_life: float
-    color: QColor
     size: float
-    shape: str
-    angle: float = 0.0
-    spin: float = 0.0
-    drag: float = 0.98
+    color: QColor
 
 
-def _palette_colors(palette: dict[str, Any]) -> list[QColor]:
-    accent = QColor(palette["accent"])
-    return [
-        accent,
-        QColor(255, 214, 90),
+def _spawn_supernova(origin: QPointF) -> list[Spark]:
+    sparks: list[Spark] = []
+    colors = [
+        QColor(255, 220, 100),
+        QColor(255, 240, 180),
         QColor(255, 255, 255),
-        QColor(255, 130, 170),
-        QColor(110, 210, 150),
-        QColor(170, 140, 255),
+        QColor(200, 220, 255),
     ]
-
-
-def _spawn_firework(origin: QPointF, colors: list[QColor]) -> list[Particle]:
-    particles: list[Particle] = []
-    for _ in range(28):
+    for _ in range(16):
         angle = random.uniform(0, math.tau)
-        speed = random.uniform(2.8, 6.5)
-        life = random.uniform(0.55, 0.95)
-        particles.append(
-            Particle(
+        speed = random.uniform(1.5, 4.5)
+        life = random.uniform(0.35, 0.75)
+        sparks.append(
+            Spark(
                 x=origin.x(),
                 y=origin.y(),
                 vx=math.cos(angle) * speed,
                 vy=math.sin(angle) * speed,
                 life=life,
                 max_life=life,
+                size=random.uniform(1.0, 2.5),
                 color=random.choice(colors),
-                size=random.uniform(1.5, 3.2),
-                shape=random.choice(["dot", "spark"]),
-                drag=0.96,
             )
         )
-    return particles
+    return sparks
 
 
-def _spawn_confetti(origin: QPointF, colors: list[QColor]) -> list[Particle]:
-    particles: list[Particle] = []
-    for _ in range(38):
-        angle = random.uniform(-2.4, -0.4)
-        speed = random.uniform(2.0, 5.5)
-        life = random.uniform(0.75, 1.25)
-        particles.append(
-            Particle(
-                x=origin.x() + random.uniform(-16, 16),
-                y=origin.y() + random.uniform(-6, 6),
-                vx=math.cos(angle) * speed + random.uniform(-1.2, 1.2),
-                vy=math.sin(angle) * speed,
-                life=life,
-                max_life=life,
-                color=random.choice(colors),
-                size=random.uniform(3.0, 6.0),
-                shape="rect",
-                angle=random.uniform(0, 360),
-                spin=random.uniform(-9, 9),
-                drag=0.99,
-            )
-        )
-    return particles
+class SupernovaOverlay(QWidget):
+    """超新星：0.8 秒克制爆发。"""
 
+    DURATION = 0.8
 
-class FireworkOverlay(QWidget):
-    """全屏透明动画层，鼠标穿透。"""
-
-    def __init__(self, origin: QPoint, effect_style: str, palette: dict[str, Any]):
+    def __init__(self, origin: QPoint, palette: dict[str, Any]):
         super().__init__(None)
-        self._particles: list[Particle] = []
+        self._sparks: list[Spark] = []
         self._elapsed = 0.0
-        self._duration = 1.1
+        self._core_flash = 1.0
 
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -116,45 +81,34 @@ class FireworkOverlay(QWidget):
         self.setGeometry(geom)
 
         local = QPointF(origin.x() - geom.x(), origin.y() - geom.y())
-        colors = _palette_colors(palette)
-
-        if effect_style in ("firework", "both"):
-            self._particles.extend(_spawn_firework(local, colors))
-        if effect_style in ("confetti", "both"):
-            self._particles.extend(_spawn_confetti(local, colors))
-
-        if effect_style == "both":
-            self._duration = 1.25
+        self._origin = local
+        self._sparks = _spawn_supernova(local)
+        self._palette = palette
 
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
         self._timer.start(16)
-
         self.show()
 
     def _tick(self) -> None:
         dt = 0.016
         self._elapsed += dt
-        gravity = 0.18
+        self._core_flash = max(0, self._core_flash - dt * 2.5)
 
-        alive: list[Particle] = []
-        for p in self._particles:
-            p.life -= dt
-            if p.life <= 0:
+        alive: list[Spark] = []
+        for s in self._sparks:
+            s.life -= dt
+            if s.life <= 0:
                 continue
-            p.vx *= p.drag
-            p.vy = p.vy * p.drag + gravity
-            p.x += p.vx
-            p.y += p.vy
-            p.angle += p.spin
-            if p.shape == "confetti" or p.shape == "rect":
-                p.vx += math.sin(self._elapsed * 8 + p.y * 0.05) * 0.04
-            alive.append(p)
-
-        self._particles = alive
+            s.vx *= 0.94
+            s.vy = s.vy * 0.94 + 0.06
+            s.x += s.vx
+            s.y += s.vy
+            alive.append(s)
+        self._sparks = alive
         self.update()
 
-        if not alive or self._elapsed >= self._duration:
+        if self._elapsed >= self.DURATION:
             self._timer.stop()
             self.close()
             self.deleteLater()
@@ -162,34 +116,28 @@ class FireworkOverlay(QWidget):
                 _active_overlays.remove(self)
 
     def paintEvent(self, event) -> None:
-        if not self._particles:
-            return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
-        for p in self._particles:
-            alpha = max(0, min(255, int(255 * (p.life / p.max_life))))
-            color = QColor(p.color)
-            color.setAlpha(alpha)
+        if self._core_flash > 0:
+            rg = QRadialGradient(self._origin, 18)
+            gold = QColor(255, 220, 100, int(180 * self._core_flash))
+            rg.setColorAt(0.0, gold)
+            c1 = QColor(255, 220, 100, 0)
+            rg.setColorAt(1.0, c1)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(rg)
+            painter.drawEllipse(self._origin, 20, 20)
 
-            if p.shape == "spark":
-                painter.setPen(QPen(color, max(1.0, p.size * 0.8)))
-                tail_x = p.x - p.vx * 2.2
-                tail_y = p.y - p.vy * 2.2
-                painter.drawLine(QPointF(p.x, p.y), QPointF(tail_x, tail_y))
-            elif p.shape == "rect":
-                painter.save()
-                painter.translate(p.x, p.y)
-                painter.rotate(p.angle)
-                painter.setPen(Qt.PenStyle.NoPen)
-                painter.setBrush(color)
-                w, h = p.size, p.size * 0.55
-                painter.drawRect(QRect(int(-w / 2), int(-h / 2), int(w), int(h)))
-                painter.restore()
-            else:
-                painter.setPen(Qt.PenStyle.NoPen)
-                painter.setBrush(color)
-                painter.drawEllipse(QPointF(p.x, p.y), p.size, p.size)
+        for s in self._sparks:
+            alpha = max(0, min(255, int(255 * (s.life / s.max_life))))
+            c = QColor(s.color)
+            c.setAlpha(alpha)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(c)
+            painter.drawEllipse(QPointF(s.x, s.y), s.size, s.size)
+
+        painter.end()
 
 
 def celebrate_at(
@@ -197,11 +145,15 @@ def celebrate_at(
     *,
     enabled: bool = True,
     style: str = "both",
-    theme_name: str = "dark",
+    theme_name: str = "cosmos",
+    on_flash: Callable[[], None] | None = None,
 ) -> None:
-    """在屏幕坐标处播放庆祝动画。"""
+    """在屏幕坐标处播放超新星庆祝。"""
     if not enabled or style == "off":
         return
+
+    if on_flash:
+        on_flash()
 
     _active_overlays[:] = [o for o in _active_overlays if o.isVisible()]
     if len(_active_overlays) >= MAX_ACTIVE_OVERLAYS:
@@ -210,5 +162,5 @@ def celebrate_at(
         oldest.deleteLater()
 
     palette = theme.get_palette(theme_name)
-    overlay = FireworkOverlay(global_pos, style, palette)
+    overlay = SupernovaOverlay(global_pos, palette)
     _active_overlays.append(overlay)

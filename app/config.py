@@ -15,7 +15,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "api_key": "",
     "api_base": "https://api.deepseek.com",
     "model": "deepseek-chat",
-    "theme": "dark",
+    "theme": "cosmos",
     "dock_edge": "right",
     "window_width": 340,
     "window_height": 520,
@@ -30,7 +30,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "motto_text": "咱们先拿出一样作业开始写好不好~✦",
     "motto_full": "",
     "motto_icon": "✨",
+    "task_groups": [],
     "tasks": [],
+    "archived_tasks": [],
 }
 
 

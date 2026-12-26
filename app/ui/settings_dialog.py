@@ -31,7 +31,11 @@ from app.ui.motto_banner import MOTTO_ICONS
 class SettingsDialog(QDialog):
     settings_saved = pyqtSignal(dict)
 
-    THEME_OPTIONS = [("深色", "dark"), ("浅色", "light")]
+    THEME_OPTIONS = [
+        ("浅色", "light"),
+        ("深色", "dark"),
+        ("星河深空", "cosmos"),
+    ]
 
     BLUR_PRESETS = [
         ("灰色磨砂", "#66404040"),
@@ -43,9 +47,9 @@ class SettingsDialog(QDialog):
 
     CELEBRATION_OPTIONS = [
         ("关闭", "off"),
-        ("简约烟花", "firework"),
-        ("彩屑庆祝", "confetti"),
-        ("烟花 + 彩屑", "both"),
+        ("超新星", "both"),
+        ("超新星", "firework"),
+        ("超新星", "confetti"),
     ]
 
     def __init__(self, parent=None):
@@ -196,8 +200,8 @@ class SettingsDialog(QDialog):
     def _load_values(self) -> None:
         c = self._config
         theme_idx = next(
-            (i for i, (_, v) in enumerate(self.THEME_OPTIONS) if v == c.get("theme", "dark")),
-            0,
+            (i for i, (_, v) in enumerate(self.THEME_OPTIONS) if v == c.get("theme", "cosmos")),
+            2,
         )
         self.theme_combo.setCurrentIndex(theme_idx)
 

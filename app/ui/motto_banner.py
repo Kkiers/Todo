@@ -1,20 +1,23 @@
-"""个性签名横幅：短句展示 + 💌 打开完整寄语。"""
+"""今日宇宙讯息：星云背景 + 短句展示。"""
 
 from __future__ import annotations
 
+import math
+import time
 from typing import Any
 
-from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QFont, QFontMetrics, QMouseEvent
+from PyQt6.QtCore import Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QBrush, QColor, QFont, QFontMetrics, QMouseEvent, QPainter, QRadialGradient
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from app.ui import theme
+from app.ui.cosmic_messages import daily_cosmic_message
 
-MOTTO_ICONS = ["✨", "🌟", "🎉", "💫", "⭐", "🚀", "🔥", "💪", "🌈", "🎯", "🏆", "☀️"]
+MOTTO_ICONS = ["✨", "🌟", "💫", "⭐", "🌌", "🪐", "☄️", "🌠", "🔭", "🌙", "🚀", "🎯"]
 
 
 class MottoBanner(QFrame):
-    """标题栏下方单行短句；完整长文通过 💌 浮层阅读。"""
+    """星云横幅：今日宇宙讯息。"""
 
     changed = pyqtSignal(str, str)
     letter_requested = pyqtSignal()
@@ -22,11 +25,16 @@ class MottoBanner(QFrame):
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self.setObjectName("mottoBanner")
-        self._palette: dict[str, Any] = theme.get_palette("dark")
+        self._palette: dict[str, Any] = theme.get_palette(None)
         self._icon = "✨"
         self._short = ""
         self._full = ""
         self._editing = False
+        self._phase = 0.0
+
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self._animate)
+        self._timer.start(50)
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -34,16 +42,32 @@ class MottoBanner(QFrame):
 
         self._display = QWidget()
         self._display.setObjectName("mottoDisplay")
-        self._display.setFixedHeight(38)
-        display_layout = QHBoxLayout(self._display)
-        display_layout.setContentsMargins(10, 0, 8, 0)
-        display_layout.setSpacing(8)
+        self._display.setFixedHeight(52)
+        display_layout = QVBoxLayout(self._display)
+        display_layout.setContentsMargins(12, 6, 8, 6)
+        display_layout.setSpacing(2)
 
+        header_row = QHBoxLayout()
+        self.header_label = QLabel("今日宇宙讯息")
+        self.header_label.setObjectName("mottoHeader")
+        header_row.addWidget(self.header_label)
+        header_row.addStretch()
+        self.letter_btn = QPushButton("💌")
+        self.letter_btn.setObjectName("mottoLetterBtn")
+        self.letter_btn.setFixedSize(26, 26)
+        self.letter_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.letter_btn.setToolTip("阅读完整寄语")
+        self.letter_btn.clicked.connect(self.letter_requested.emit)
+        header_row.addWidget(self.letter_btn)
+        display_layout.addLayout(header_row)
+
+        text_row = QHBoxLayout()
+        text_row.setSpacing(8)
         self.icon_badge = QLabel()
         self.icon_badge.setObjectName("mottoIconBadge")
         self.icon_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.icon_badge.setFixedSize(26, 26)
-        display_layout.addWidget(self.icon_badge)
+        self.icon_badge.setFixedSize(22, 22)
+        text_row.addWidget(self.icon_badge)
 
         self.text_label = QLabel()
         self.text_label.setObjectName("mottoText")
@@ -51,15 +75,8 @@ class MottoBanner(QFrame):
         self.text_label.setAlignment(
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         )
-        display_layout.addWidget(self.text_label, 1)
-
-        self.letter_btn = QPushButton("💌")
-        self.letter_btn.setObjectName("mottoLetterBtn")
-        self.letter_btn.setFixedSize(28, 28)
-        self.letter_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.letter_btn.setToolTip("阅读完整寄语")
-        self.letter_btn.clicked.connect(self.letter_requested.emit)
-        display_layout.addWidget(self.letter_btn)
+        text_row.addWidget(self.text_label, 1)
+        display_layout.addLayout(text_row)
 
         outer.addWidget(self._display)
 
@@ -80,7 +97,7 @@ class MottoBanner(QFrame):
 
         self.edit_field = QLineEdit()
         self.edit_field.setObjectName("mottoEditField")
-        self.edit_field.setPlaceholderText("写一句简短的激励语…")
+        self.edit_field.setPlaceholderText("写一句宇宙讯息…")
         self.edit_field.returnPressed.connect(self._commit_edit)
         self.edit_field.editingFinished.connect(self._commit_edit)
         edit_layout.addWidget(self.edit_field, 1)
@@ -89,7 +106,11 @@ class MottoBanner(QFrame):
         outer.addWidget(self._edit_row)
 
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip("双击编辑短句 · 💌 阅读完整寄语")
+        self.setToolTip("双击编辑讯息 · 💌 阅读完整寄语")
+
+    def _animate(self) -> None:
+        self._phase = (time.time() * 0.15) % math.tau
+        self.update()
 
     def configure(
         self,
@@ -101,7 +122,7 @@ class MottoBanner(QFrame):
         self._short = short.strip()
         self._full = full.strip()
         self._icon = icon if icon in MOTTO_ICONS else MOTTO_ICONS[0]
-        has_content = bool(self._short or self._full)
+        has_content = bool(self._short or self._full or enabled)
         self.setVisible(enabled and has_content)
         self.letter_btn.setVisible(bool(self._full))
         self._refresh_display()
@@ -109,6 +130,39 @@ class MottoBanner(QFrame):
     def update_theme(self, palette: dict[str, Any]) -> None:
         self._palette = palette
         self.setStyleSheet(theme.motto_qss(palette))
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        rect = self.rect().adjusted(1, 1, -2, -2)
+        r = 14
+        p = self._palette
+
+        bg_hex = p.get("motto_bg", p.get("card_bg", "#1E2754"))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(bg_hex))
+        painter.drawRoundedRect(rect, r, r)
+
+        if theme.is_cosmos(p):
+            w, h = rect.width(), rect.height()
+            cx = w * 0.3 + math.sin(self._phase) * 12
+            cy = h * 0.5 + math.cos(self._phase * 0.8) * 6
+            rg = QRadialGradient(cx, cy, w * 0.55)
+            rg.setColorAt(0.0, QColor(100, 80, 200, 38))
+            rg.setColorAt(0.5, QColor(60, 90, 180, 22))
+            rg.setColorAt(1.0, QColor(20, 30, 80, 0))
+            painter.setBrush(QBrush(rg))
+            painter.drawRoundedRect(rect, r, r)
+
+            cx2 = w * 0.75 + math.cos(self._phase * 1.1) * 10
+            rg2 = QRadialGradient(cx2, h * 0.4, w * 0.35)
+            rg2.setColorAt(0.0, QColor(80, 120, 220, 28))
+            rg2.setColorAt(1.0, QColor(0, 0, 0, 0))
+            painter.setBrush(QBrush(rg2))
+            painter.drawRoundedRect(rect, r, r)
+
+        painter.end()
+        super().paintEvent(event)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -118,24 +172,27 @@ class MottoBanner(QFrame):
         self.icon_badge.setText(self._icon)
         self.icon_picker.setText(self._icon)
         self.edit_field.setText(self._short)
+        display_text = self._short or daily_cosmic_message()
         font = self.text_label.font()
         font.setPointSize(12)
         font.setItalic(True)
         font.setWeight(QFont.Weight.Medium)
         self.text_label.setFont(font)
+        self._display_text = display_text
         self._update_elided_text()
 
     def _update_elided_text(self) -> None:
-        if not self._short:
+        text = getattr(self, "_display_text", "")
+        if not text:
             self.text_label.setText("")
             return
         width = self.text_label.width()
         if width <= 0:
-            self.text_label.setText(self._short)
+            self.text_label.setText(text)
             return
         metrics = QFontMetrics(self.text_label.font())
         self.text_label.setText(
-            metrics.elidedText(self._short, Qt.TextElideMode.ElideRight, width)
+            metrics.elidedText(text, Qt.TextElideMode.ElideRight, width)
         )
 
     def _cycle_icon(self, event: QMouseEvent) -> None:
@@ -163,7 +220,6 @@ class MottoBanner(QFrame):
         self.icon_picker.setText(self._icon)
         self.edit_field.setFocus()
         self.edit_field.selectAll()
-        self.setToolTip("回车保存短句 · Esc 取消 · 完整寄语请在设置中编辑")
 
     def _commit_edit(self) -> None:
         if not self._editing:
@@ -172,9 +228,8 @@ class MottoBanner(QFrame):
         self._short = self.edit_field.text().strip()
         self._edit_row.hide()
         self._display.show()
-        self.setVisible(bool(self._short or self._full))
+        self.setVisible(bool(self._short or self._full or True))
         self._refresh_display()
-        self.setToolTip("双击编辑短句 · 💌 阅读完整寄语")
         self.changed.emit(self._short, self._icon)
 
     def keyPressEvent(self, event) -> None:
@@ -183,6 +238,5 @@ class MottoBanner(QFrame):
             self._edit_row.hide()
             self._display.show()
             self._refresh_display()
-            self.setToolTip("双击编辑短句 · 💌 阅读完整寄语")
             return
         super().keyPressEvent(event)

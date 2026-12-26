@@ -52,7 +52,7 @@ class MottoLetterPopup(QFrame):
         )
         self.setObjectName("mottoLetterPopup")
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self._palette: dict[str, Any] = theme.get_palette("dark")
+        self._palette: dict[str, Any] = theme.get_palette(None)
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(12, 12, 12, 12)
@@ -111,6 +111,7 @@ class MottoLetterPopup(QFrame):
     def show_letter(self, anchor: QWidget, icon: str, full_text: str) -> None:
         self.header_icon.setText(icon)
         self._rebuild_body(full_text)
+        self.update_theme(self._palette)
 
         self.adjustSize()
         width = max(anchor.width(), 280)

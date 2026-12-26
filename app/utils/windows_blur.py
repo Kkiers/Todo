@@ -25,7 +25,13 @@ class WINDOWCOMPOSITIONATTRIBDATA(ctypes.Structure):
 
 
 ACCENT_ENABLE_ACRYLICBLURBEHIND = 4
+ACCENT_DISABLED = 0
 WCA_ACCENT_POLICY = 19
+
+SWP_NOSIZE = 0x0001
+SWP_NOMOVE = 0x0002
+SWP_NOZORDER = 0x0004
+SWP_FRAMECHANGED = 0x0020
 
 
 def _hex_to_abgr(color_hex: str) -> int:
@@ -41,16 +47,10 @@ def _hex_to_abgr(color_hex: str) -> int:
     return (b << 24) | (g << 16) | (r << 8) | a
 
 
-def apply_acrylic(hwnd: int, color_hex: str = "#66404040") -> bool:
+def _set_accent_policy(hwnd: int, accent: ACCENT_POLICY) -> bool:
     if sys.platform != "win32":
         return False
     try:
-        accent = ACCENT_POLICY()
-        accent.AccentState = ACCENT_ENABLE_ACRYLICBLURBEHIND
-        accent.AccentFlags = 2
-        accent.GradientColor = _hex_to_abgr(color_hex)
-        accent.AnimationId = 0
-
         data = WINDOWCOMPOSITIONATTRIBDATA()
         data.Attribute = WCA_ACCENT_POLICY
         data.Data = ctypes.pointer(accent)
@@ -60,5 +60,57 @@ def apply_acrylic(hwnd: int, color_hex: str = "#66404040") -> bool:
         set_attr.argtypes = [wintypes.HWND, ctypes.POINTER(WINDOWCOMPOSITIONATTRIBDATA)]
         set_attr.restype = wintypes.BOOL
         return bool(set_attr(hwnd, ctypes.byref(data)))
+    except Exception:
+        return False
+
+
+def _refresh_window_frame(hwnd: int) -> None:
+    if sys.platform != "win32":
+        return
+    try:
+        ctypes.windll.user32.SetWindowPos(
+            hwnd,
+            0,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED,
+        )
+    except Exception:
+        pass
+
+
+def apply_acrylic(hwnd: int, color_hex: str = "#66404040") -> bool:
+    if sys.platform != "win32":
+        return False
+    try:
+        accent = ACCENT_POLICY()
+        accent.AccentState = ACCENT_ENABLE_ACRYLICBLURBEHIND
+        accent.AccentFlags = 2
+        accent.GradientColor = _hex_to_abgr(color_hex)
+        accent.AnimationId = 0
+        ok = _set_accent_policy(hwnd, accent)
+        if ok:
+            _refresh_window_frame(hwnd)
+        return ok
+    except Exception:
+        return False
+
+
+def clear_acrylic(hwnd: int) -> bool:
+    """关闭 Windows 磨砂（星河主题用自绘深空背景，不能叠 Acrylic）。"""
+    if sys.platform != "win32":
+        return False
+    try:
+        accent = ACCENT_POLICY()
+        accent.AccentState = ACCENT_DISABLED
+        accent.AccentFlags = 0
+        accent.GradientColor = 0
+        accent.AnimationId = 0
+        ok = _set_accent_policy(hwnd, accent)
+        if ok:
+            _refresh_window_frame(hwnd)
+        return ok
     except Exception:
         return False
