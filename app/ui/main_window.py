@@ -646,7 +646,7 @@ class EdgeDockWindow(QWidget):
         labels = {"cosmos": "银河渡口", "forest": "星苔林地", "light": "晴日手记", "dark": "夜间手记"}
         title = QLabel(labels.get(self.config["theme"], "任务"))
         title.setStyleSheet(f"color: {self._palette['text']}; background: transparent; "
-                           "font: 36px 'SimSun'; border: none;")
+                           "font: 22px 'SimSun'; border: none;")
         title_bar.addWidget(title)
         self.sky_ribbon = SkyRibbon(self.config["theme"], self._palette,
                                     self.config.get("scene_motion", True), self.panel)
