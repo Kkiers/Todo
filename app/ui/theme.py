@@ -145,6 +145,15 @@ THEMES["forest"] = dict(
     motto_letter_bg="#102C36", card_bg="transparent", card_hover="rgba(27,70,73,0.38)",
     star_gold="#FFDF93", check_border="#7BAAA3", danger="#FFAC9B",
 )
+from app.ui.fantasy import SCENES
+
+SCENE_THEMES = ("forest", "cosmos", *SCENES)
+for name, (_, background, field, accent) in SCENES.items():
+    THEMES[name] = dict(THEMES["dark"], text="#f4f2ef", accent=accent, accent_text=background,
+                        accent_hover="#ffffff", panel_bg="transparent", field_bg=field,
+                        card_bg="transparent", card_hover="rgba(128,145,157,0.23)",
+                        text_muted="#c3c9c9", task_area_bg=background)
+
 DEFAULT_THEME = "forest"
 
 

@@ -57,6 +57,7 @@ from app.ui import theme
 from app.ui.archive_dialog import ArchiveDialog
 from app.ui.galaxy_background import GalaxyBackgroundWidget, GalaxyConfig
 from app.ui.firework import celebrate_at
+from app.ui.fantasy import FantasyScene, SCENES, silhouette
 from app.ui.motion import SkyRibbon, TaskFlourish
 from app.ui.forest import Forest, cosmos_outline, forest_outline, woodland_edges
 from app.ui.galaxy_progress import GalaxyOrbitProgress
@@ -593,6 +594,7 @@ class EdgeDockWindow(QWidget):
 
         self._setup_window()
         self.forest = None
+        self.fantasy = None
         self._build_ui()
         self._setup_tray()
         self._reload_tasks_ui()
@@ -612,7 +614,7 @@ class EdgeDockWindow(QWidget):
         if self.config.get("always_on_top", True):
             flags |= Qt.WindowType.WindowStaysOnTopHint
         self.setWindowFlags(flags)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, self.config.get("theme") in ("forest", "cosmos"))
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, self.config.get("theme") in theme.SCENE_THEMES)
         self.setMouseTracking(True)
         self.setMinimumSize(400, 520)
 
@@ -624,7 +626,7 @@ class EdgeDockWindow(QWidget):
         self.ink_fog_overlay = None
 
         root = QVBoxLayout(self)
-        shaped = cosmos or self.config.get("theme") == "forest"
+        shaped = self.config.get("theme") in theme.SCENE_THEMES
         if shaped and self.config.get("waves", True):
             root.setContentsMargins(26, 10, 26, 24)
         else:
@@ -643,6 +645,7 @@ class EdgeDockWindow(QWidget):
         title_bar = QHBoxLayout()
         title_bar.setSpacing(6 if cosmos else 4)
         labels = {"cosmos": "银河渡口", "forest": "星苔林地", "light": "晴日手记", "dark": "夜间手记"}
+        labels.update({name: values[0] for name, values in SCENES.items()})
         title = QLabel(labels.get(self.config["theme"], "任务"))
         title.setStyleSheet(f"color: {self._palette['text']}; background: transparent; "
                            "font: 22px 'SimSun'; border: none;")
@@ -651,7 +654,7 @@ class EdgeDockWindow(QWidget):
                                     self.config.get("scene_motion", True), self.panel)
         title_bar.addWidget(self.sky_ribbon, 1)
         self.stars_label = None
-        theme_btn = QPushButton(dict(forest="森林", cosmos="星河", light="浅色", dark="深色")[self.config["theme"]])
+        theme_btn = QPushButton(dict(forest="森林", cosmos="星河", light="浅色", dark="深色").get(self.config["theme"], "主题"))
         theme_menu = QMenu(theme_btn)
         for caption, value in SettingsDialog.THEME_OPTIONS:
             action = theme_menu.addAction(caption)
@@ -675,6 +678,10 @@ class EdgeDockWindow(QWidget):
             self.forest.setObjectName("forestScene")
             self.forest.setGeometry(self.rect())
             self.forest.lower()
+        self.fantasy = FantasyScene(self, self.config) if self.config["theme"] in SCENES else None
+        if self.fantasy:
+            self.fantasy.setGeometry(self.rect())
+            self.fantasy.lower()
         self.motto_letter = MottoLetterPopup(self)
 
         self.progress_label = QLabel()
@@ -698,14 +705,14 @@ class EdgeDockWindow(QWidget):
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.scroll.viewport().setObjectName("taskViewport")
         self.scroll.viewport().setAutoFillBackground(not cosmos and self.config.get("theme") != "forest")
-        if self.config.get("theme") == "forest":
+        if shaped:
             self.scroll.setStyleSheet("background: transparent; border: none;")
             self.scroll.viewport().setStyleSheet("background: transparent; border: none;")
             self.scroll.viewport().setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
             self.scroll.viewport().setAutoFillBackground(False)
         self.task_container = QWidget()
         self.task_container.setObjectName("taskContainer")
-        if self.config.get("theme") == "forest":
+        if shaped:
             self.task_container.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
             self.task_container.setStyleSheet("background: transparent;")
         self.task_layout = QVBoxLayout(self.task_container)
@@ -802,6 +809,10 @@ class EdgeDockWindow(QWidget):
         if self.ink_fog_overlay:
             self.ink_fog_overlay.deleteLater()
             self.ink_fog_overlay = None
+        if self.fantasy:
+            self.fantasy.hide()
+            self.fantasy.deleteLater()
+            self.fantasy = None
         if self.forest:
             self.forest.hide()
             self.forest.deleteLater()
@@ -935,6 +946,9 @@ class EdgeDockWindow(QWidget):
             self._stack_galaxy_background()
         if self.star_ring and self.panel:
             self.star_ring.setGeometry(self.panel.rect())
+        if self.fantasy:
+            self.fantasy.setGeometry(self.rect())
+            self.fantasy.lower()
         if self.forest:
             self.forest.setGeometry(self.rect())
             self.forest.lower()
@@ -943,12 +957,14 @@ class EdgeDockWindow(QWidget):
 
     def _apply_window_mask(self) -> None:
         current_theme = self.config.get("theme")
-        if current_theme in ("forest", "cosmos"):
+        if current_theme in theme.SCENE_THEMES:
             shaped = bool(self.config.get("waves", True))
             if current_theme == "forest" and shaped:
                 self.setMask(woodland_edges(self.width(), self.height(), self.config.get("dock_edge","right"))[1])
                 return
-            if current_theme == "forest":
+            if current_theme in SCENES:
+                path = silhouette(self.width(),self.height(),current_theme,shaped,self.config.get("dock_edge"))
+            elif current_theme == "forest":
                 path = forest_outline(self.width(), self.height(), shaped, self.config.get("dock_edge","right"))
             else:
                 path = cosmos_outline(self.width(), self.height(), shaped, self.config.get("dock_edge"))
@@ -971,7 +987,7 @@ class EdgeDockWindow(QWidget):
         if app.styleSheet() != tooltip_style:
             app.setStyleSheet(tooltip_style)
         qss = theme.panel_qss(self._palette, opacity)
-        if self.config.get("theme") in ("cosmos","forest"):
+        if self.config.get("theme") in theme.SCENE_THEMES:
             qss += "\nQFrame#panel { background: transparent; border: none; }\n"
         qss += f"\nQLabel#taskTitleLabel {{ font-size: {int(self.config.get('task_font', 15))}px; }}\n"
         if isinstance(self.panel, GlassPanel):
@@ -994,7 +1010,7 @@ class EdgeDockWindow(QWidget):
                 )
         else:
             self.setStyleSheet("")
-            if self.config.get("theme") in ("cosmos","forest"):
+            if self.config.get("theme") in theme.SCENE_THEMES:
                 self.panel.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
                 self.panel.setStyleSheet(qss)
                 self.scroll.setStyleSheet("QScrollArea#taskScroll { background: transparent; border: none; }")
@@ -1004,7 +1020,7 @@ class EdgeDockWindow(QWidget):
                 self.scroll.viewport().setStyleSheet(
                     f"background: {self._palette['task_area_bg']}; border: none;"
                 )
-        if self.config.get("theme") in ("forest","cosmos"):
+        if self.config.get("theme") in theme.SCENE_THEMES:
             alpha = round(255 * self.config.get("forest_task_shade", 28) / 100)
             self.scroll.viewport().setStyleSheet(f"background-color: rgba(10, 30, 32, {alpha}); border: none;")
         input_style = theme.group_header_controls_qss(self._palette)["add_field"]
@@ -1016,6 +1032,10 @@ class EdgeDockWindow(QWidget):
                                "; border: 1px solid "+self._palette["card_border"]+"; border-radius: 20px;}")
         self._refresh_task_rows_theme()
         self._apply_motto()
+        if self.fantasy:
+            self.fantasy.setGeometry(self.rect())
+            self.fantasy.show()
+            self.fantasy.lower()
         if self.forest:
             self.forest.setGeometry(self.rect())
             self.forest.set_animated(bool(self.config.get("scene_motion", True)))
@@ -1293,7 +1313,7 @@ class EdgeDockWindow(QWidget):
             self.collapse()
 
     def _scene_motion(self, visible):
-        for scene in (self.forest, self.galaxy_bg, self.orbit_progress, self.motto_banner, self.sky_ribbon):
+        for scene in (self.forest, self.galaxy_bg, self.orbit_progress, self.motto_banner, self.sky_ribbon, self.fantasy):
             if scene:
                 scene.set_animated(visible and self.config.get("scene_motion", True))
 
@@ -1418,7 +1438,7 @@ class EdgeDockWindow(QWidget):
         else:
             self.resize(min(config["window_width"], self._screen_rect().width()),
                         min(config["window_height"], self._screen_rect().height()))
-            for scene in (self.forest, self.galaxy_bg, self.orbit_progress, self.motto_banner, self.sky_ribbon):
+            for scene in (self.forest, self.galaxy_bg, self.orbit_progress, self.motto_banner, self.sky_ribbon, self.fantasy):
                 if scene and hasattr(scene, "config"):
                     scene.config = self.config
             self._apply_window_mask()
@@ -2516,7 +2536,7 @@ class EdgeDockWindow(QWidget):
 
     def _hit_resize_zone(self, pos) -> bool:
         edge = self.config.get("dock_edge", "right")
-        zone = 46 if self.config.get("waves", True) and self.config.get("theme") in ("forest", "cosmos") else 12
+        zone = 46 if self.config.get("waves", True) and self.config.get("theme") in theme.SCENE_THEMES else 12
         if edge == "right":
             return pos.x() <= zone and 145 <= pos.y() <= self.height()-65
         if edge == "left":

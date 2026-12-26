@@ -40,6 +40,7 @@ class SettingsDialog(QDialog):
         ("星河深空", "cosmos"),
         ("浅色", "light"),
         ("深色", "dark"),
+        *((values[0], key) for key, values in theme.SCENES.items()),
     ]
 
     BLUR_PRESETS = [
@@ -189,7 +190,7 @@ class SettingsDialog(QDialog):
         blur_row.addWidget(self.blur_combo, 2)
         blur_row.addWidget(self.blur_custom, 1)
         window.addRow("磨砂配色", blur_row)
-        self.blur_hint = QLabel("月光森林和星河使用完整场景，磨砂配色只用于浅色与深色主题。")
+        self.blur_hint = QLabel("场景主题使用动态背景，磨砂配色只用于浅色与深色主题。")
         self.blur_hint.setObjectName("hintLabel")
         self.blur_hint.setWordWrap(True)
         window.addRow("", self.blur_hint)
@@ -353,7 +354,7 @@ class SettingsDialog(QDialog):
         self.show_key_btn.setText("隐藏" if visible else "显示")
 
     def _sync_controls(self) -> None:
-        immersive = self._current_theme_name() in ("forest", "cosmos")
+        immersive = self._current_theme_name() in theme.SCENE_THEMES
         if hasattr(self, "waves_check"):
             self.task_shade.setEnabled(immersive)
             self.waves_check.setEnabled(immersive)
@@ -384,7 +385,7 @@ class SettingsDialog(QDialog):
         widget.setFocus()
 
     def _selected_blur_color(self) -> str | None:
-        if self._current_theme_name() in ("forest", "cosmos"):
+        if self._current_theme_name() in theme.SCENE_THEMES:
             return self._config.get("blur_color", "#66404040")
         index = self.blur_combo.currentIndex()
         if index == 0:
