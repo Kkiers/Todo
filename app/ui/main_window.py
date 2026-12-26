@@ -63,6 +63,7 @@ from app.ui.planet_widget import PlanetWidget
 from app.ui.settings_dialog import SettingsDialog
 from app.ui.star_ring import StarRingOverlay
 from app.ui.task_group import TaskGroupHeader
+from app.ui.task_group_dialog import TaskGroupDialog
 from app.ui.task_title_label import TaskTitleLabel
 from app.utils.windows_blur import apply_acrylic, clear_acrylic
 
@@ -264,6 +265,10 @@ class TaskRow(QWidget):
         self._cosmos_mode = cosmos_mode
         self._was_done = task.get("done", False)
         self._editing = False
+        self._click_timer = QTimer(self)
+        self._click_timer.setSingleShot(True)
+        self._click_timer.setInterval(250)
+        self._click_timer.timeout.connect(self._toggle_done)
         self.setObjectName("taskCard")
 
         layout = QHBoxLayout(self)
@@ -286,11 +291,11 @@ class TaskRow(QWidget):
 
         if cosmos_mode:
             self.title_label = TaskTitleLabel(task["title"])
-            tip = "单击点亮星球 · 双击编辑"
+            tip = f"{task['title']}\n单击点亮星球 · 双击编辑"
         else:
             self.title_label = QLabel(task["title"])
             self.title_label.setWordWrap(True)
-            tip = "单击勾选 · 双击编辑"
+            tip = f"{task['title']}\n单击勾选 · 双击编辑"
 
         self.title_label.setCursor(Qt.CursorShape.PointingHandCursor)
         self.title_label.setToolTip(tip)
@@ -343,12 +348,14 @@ class TaskRow(QWidget):
 
     def _label_clicked(self, event: QMouseEvent) -> None:
         if not self._editing:
-            self._toggle_done()
+            self._click_timer.start()
 
     def _label_double_clicked(self, event: QMouseEvent) -> None:
+        self._click_timer.stop()
         self._begin_edit()
 
     def _begin_edit(self) -> None:
+        self._click_timer.stop()
         self._editing = True
         if self._cosmos_mode and self.planet:
             self.planet.set_active(True)
@@ -369,11 +376,14 @@ class TaskRow(QWidget):
         self.title_label.show()
         if new_text and new_text != self.title_label.text():
             self.title_label.setText(new_text)
+            self.title_label.setToolTip(f"{new_text}\n双击编辑")
+            self.edit_field.setToolTip(new_text)
             self._apply_style()
             self.changed.emit()
 
     def keyPressEvent(self, event) -> None:
         if self._editing and event.key() == Qt.Key.Key_Escape:
+            self._click_timer.stop()
             self._editing = False
             if self._cosmos_mode and self.planet:
                 self.planet.set_active(False)
@@ -652,6 +662,11 @@ class EdgeDockWindow(QWidget):
 
         clear_row = QHBoxLayout()
         clear_row.setSpacing(8)
+        self.create_group_btn = QPushButton("新建任务组")
+        self.create_group_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.create_group_btn.setToolTip("直接创建任务组和第一条任务，不调用 AI")
+        self.create_group_btn.clicked.connect(self._create_task_group)
+        clear_row.addWidget(self.create_group_btn)
         if cosmos:
             self.regroup_btn = QPushButton("智能分组")
             self.regroup_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1332,6 +1347,33 @@ class EdgeDockWindow(QWidget):
             widget = self.task_layout.itemAt(i).widget()
             if isinstance(widget, TaskRow) and widget.group_id == group_id:
                 widget.setVisible(not collapsed)
+
+    # ------------------------------------------------------------------
+    # 手动创建任务组
+    # ------------------------------------------------------------------
+    def _create_task_group(self) -> None:
+        if (self._worker and self._worker.isRunning()) or (
+            self._regroup_worker and self._regroup_worker.isRunning()
+        ):
+            self.status_label.setText("请等当前 AI 操作结束后再创建任务组。")
+            return
+
+        dialog = TaskGroupDialog(self._palette, self)
+        if dialog.exec() != dialog.DialogCode.Accepted:
+            return
+
+        group_id = str(uuid.uuid4())
+        self.groups.append({"id": group_id, "title": group_title_from_input(dialog.group_title)})
+        self.tasks.append({
+            "id": str(uuid.uuid4()),
+            "title": dialog.first_task,
+            "done": False,
+            "group_id": group_id,
+        })
+        self._persist_tasks()
+        self._reload_tasks_ui()
+        self.scroll.verticalScrollBar().setValue(self.scroll.verticalScrollBar().maximum())
+        self.status_label.setText("任务组已创建，可以继续添加任务。")
 
     # ------------------------------------------------------------------
     # 分组内手动添加任务

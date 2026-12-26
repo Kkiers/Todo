@@ -17,8 +17,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "model": "deepseek-chat",
     "theme": "cosmos",
     "dock_edge": "right",
-    "window_width": 340,
-    "window_height": 520,
+    "window_width": 420,
+    "window_height": 640,
     "peek_size": 14,
     "opacity": 0.92,
     "blur_color": "#66404040",
@@ -49,6 +49,11 @@ def load_config() -> dict[str, Any]:
         data = json.load(f)
     merged = deepcopy(DEFAULT_CONFIG)
     merged.update(data)
+    # 把旧版默认尺寸升级到更适合显示任务的大小，保留用户改过的窗口尺寸。
+    if data.get("window_width") == 340 and data.get("window_height") == 520:
+        merged["window_width"] = DEFAULT_CONFIG["window_width"]
+        merged["window_height"] = DEFAULT_CONFIG["window_height"]
+        save_config(merged)
     return normalize_motto(merged)
 
 
