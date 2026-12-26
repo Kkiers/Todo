@@ -24,8 +24,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "size_chosen": False,
     "task_font": 15,
     "dock_edge": "right",
-    "window_width": 460,
-    "window_height": 740,
+    "window_width": 760,
+    "window_height": 900,
     "peek_size": 14,
     "opacity": 0.92,
     "blur_color": "#66404040",
@@ -59,7 +59,7 @@ def load_config() -> dict[str, Any]:
     if merged.get("theme") == "forest" and merged.get("celebration_style") == "both":
         merged["celebration_style"] = "firefly"
     # 把旧版默认尺寸升级到更适合显示任务的大小，保留用户改过的窗口尺寸。
-    if (data.get("window_width"), data.get("window_height")) == (340, 520) and not data.get("size_chosen"):
+    if (data.get("window_width"), data.get("window_height")) in ((340, 520), (460, 740)) and not data.get("size_chosen"):
         merged["window_width"] = DEFAULT_CONFIG["window_width"]
         merged["window_height"] = DEFAULT_CONFIG["window_height"]
         save_config(merged)

@@ -59,7 +59,7 @@ class SettingsDialog(QDialog):
         super().__init__(parent)
         self._config = load_config()
         self._loading = True
-        self.setWindowTitle("林间小屋设置" if self._config.get("theme") == "forest" else "设置")
+        self.setWindowTitle("设置")
         self.setMinimumWidth(420)
         self.setMinimumHeight(360)
         self._build_ui()
@@ -143,10 +143,10 @@ class SettingsDialog(QDialog):
 
         size_row = QHBoxLayout()
         self.width_spin = QSpinBox()
-        self.width_spin.setRange(400, 900)
+        self.width_spin.setRange(400, max(900, self.screen().availableGeometry().width(), int(self._config.get("window_width", 460))))
         self.width_spin.setSuffix(" px")
         self.height_spin = QSpinBox()
-        self.height_spin.setRange(520, 1400)
+        self.height_spin.setRange(520, max(1400, self.screen().availableGeometry().height(), int(self._config.get("window_height", 740))))
         self.height_spin.setSuffix(" px")
         size_row.addWidget(self.width_spin)
         size_row.addWidget(QLabel("×"))

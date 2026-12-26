@@ -630,7 +630,7 @@ def card_qss(p: dict[str, Any]) -> str:
         font-weight: {title_weight};
         background-color: transparent;
     }}
-    QLineEdit#editField {{
+    QTextEdit#editField {{
         background: {p['field_bg']};
         border: 1px solid {p['accent']};
         border-radius: 6px;
@@ -1013,3 +1013,8 @@ def archive_qss(p: dict[str, Any]) -> str:
         background: transparent;
     }}
     """
+
+
+def tooltip_qss(palette: dict[str, Any]) -> str:
+    return (f"QToolTip {{ color: {_dialog_label(palette)}; background-color: {_dialog_bg(palette)}; "
+            f"border: 1px solid {_dialog_field_border(palette)}; padding: 4px 7px; }}")

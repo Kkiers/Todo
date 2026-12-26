@@ -243,6 +243,48 @@ class PeekStrip(QWidget):
         painter.end()
 
 
+class ResizeHandle(QLabel):
+    def __init__(self, window):
+        super().__init__("⤢")
+        self.host = window
+        self.origin = None
+        self.setFixedSize(24, 24)
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setAccessibleName("调整窗口大小")
+        self.setToolTip("拖动可调整窗口宽度和高度")
+
+    def configure(self, edge):
+        self.horizontal = -1 if edge == "right" else 1
+        self.vertical = -1 if edge == "bottom" else 1
+        cursor = Qt.CursorShape.SizeFDiagCursor if self.horizontal == self.vertical else Qt.CursorShape.SizeBDiagCursor
+        self.setCursor(cursor)
+        self.setText("↘" if self.horizontal == self.vertical else ("↙" if self.horizontal < 0 else "↗"))
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.origin = event.globalPosition().toPoint()
+            self.initial_size = self.host.size()
+            self.host._hide_timer.stop()
+            event.accept()
+
+    def mouseMoveEvent(self, event):
+        if self.origin is None:
+            return
+        delta = event.globalPosition().toPoint() - self.origin
+        screen = self.host._screen_rect()
+        width = min(screen.width(), self.initial_size.width() + self.horizontal * delta.x())
+        height = min(screen.height(), self.initial_size.height() + self.vertical * delta.y())
+        self.host.resize(width, height)
+        self.host.setGeometry(self.host._expanded_geometry())
+        event.accept()
+
+    def mouseReleaseEvent(self, event):
+        if self.origin is not None and event.button() == Qt.MouseButton.LeftButton:
+            self.origin = None
+            self.host._save_window_size()
+            event.accept()
+
+
 class TaskRow(QWidget):
     changed = pyqtSignal()
     remove_requested = pyqtSignal(str)
@@ -296,19 +338,17 @@ class TaskRow(QWidget):
 
         if cosmos_mode:
             self.title_label = TaskTitleLabel(task["title"])
-            tip = f"{task['title']}\n单击点亮星球 · 双击编辑"
         else:
             self.title_label = WrappedLabel(task["title"])
             self.title_label.setWordWrap(True)
             self.title_label.setMinimumHeight(26)
 
-            tip = f"{task['title']}\n单击勾选 · 双击编辑"
 
         title_font = self.title_label.font()
-        title_font.setPointSize(int(config.get("task_font", 15)))
+        title_font.setPixelSize(int(config.get("task_font", 15)))
         self.title_label.setFont(title_font)
         self.title_label.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.title_label.setToolTip(tip)
+        self.title_label.setToolTip("单击切换完成状态，双击编辑")
         self.title_label.mousePressEvent = self._label_clicked  # type: ignore[method-assign]
         self.title_label.mouseDoubleClickEvent = self._label_double_clicked  # type: ignore[method-assign]
         layout.addWidget(self.title_label, 1)
@@ -390,7 +430,7 @@ class TaskRow(QWidget):
         if new_text and new_text != self.title_label.text():
             self.title_label.setText(new_text)
             self.edit_field.setPlainText(new_text)
-            self.title_label.setToolTip(f"{new_text}\n双击编辑")
+
             self.edit_field.setToolTip(new_text)
             self._apply_style()
             self.changed.emit()
@@ -589,13 +629,8 @@ class EdgeDockWindow(QWidget):
             self.panel.setStyleSheet("background: transparent; border: none;")
 
         panel_layout = QVBoxLayout(self.panel)
-        panel_layout.setContentsMargins(
-            16 if cosmos else 14,
-            14 if cosmos else 12,
-            16 if cosmos else 14,
-            16 if cosmos else 14,
-        )
-        panel_layout.setSpacing(10 if cosmos else 9)
+        panel_layout.setContentsMargins(6, 8, 6, 8)
+        panel_layout.setSpacing(6)
 
         title_bar = QHBoxLayout()
         title_bar.setSpacing(6 if cosmos else 4)
@@ -627,6 +662,11 @@ class EdgeDockWindow(QWidget):
         settings_btn.setFixedSize(28, 28)
         settings_btn.clicked.connect(self._open_settings)
         title_bar.addWidget(settings_btn)
+        self.expand_area_btn = QPushButton("展开")
+        self.expand_area_btn.setAccessibleName("展开任务区")
+        self.expand_area_btn.setToolTip("展开到当前屏幕，再点一次还原")
+        self.expand_area_btn.clicked.connect(self._toggle_workspace_size)
+        title_bar.addWidget(self.expand_area_btn)
 
         close_btn = QPushButton("×")
         close_btn.setObjectName("iconBtn")
@@ -638,7 +678,7 @@ class EdgeDockWindow(QWidget):
         title_bar.addWidget(close_btn)
         panel_layout.addLayout(title_bar)
         if self.config.get("theme") == "forest":
-            panel_layout.addSpacing(104)
+            panel_layout.addSpacing(65)
 
         self.motto_banner = MottoBanner()
         self.motto_banner.changed.connect(self._on_motto_changed)
@@ -678,6 +718,7 @@ class EdgeDockWindow(QWidget):
         self.scroll = QScrollArea()
         self.scroll.setObjectName("taskScroll")
         self.scroll.setWidgetResizable(True)
+        self.scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.scroll.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, self.config.get("theme") == "forest")
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -696,7 +737,7 @@ class EdgeDockWindow(QWidget):
         self.task_layout = QVBoxLayout(self.task_container)
         self.task_layout.setContentsMargins(0, 0, 4, 0)
         self.task_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
-        self.task_layout.setSpacing(6)
+        self.task_layout.setSpacing(4)
         self.scroll.setWidget(self.task_container)
         panel_layout.addWidget(self.scroll, 1)
         if self.forest:
@@ -755,6 +796,10 @@ class EdgeDockWindow(QWidget):
         action_row.addWidget(self.archive_btn)
         action_row.addStretch(1)
         action_row.addWidget(self.send_btn)
+        self.resize_handle = ResizeHandle(self)
+        self._grip_footer = action_row
+        self._grip_header = title_bar
+        self._position_resize_handle()
         panel_layout.addLayout(action_row)
 
         self.regroup_btn = self.regroup_action
@@ -830,7 +875,7 @@ class EdgeDockWindow(QWidget):
         self._show_hint()
         w = int(self.config.get("window_width", 460))
         h = int(self.config.get("window_height", 740))
-        self.resize(w, h)
+        self.resize(min(w, self._screen_rect().width()), min(h, self._screen_rect().height()))
         self._apply_window_mask()
         if self.galaxy_bg:
             self.galaxy_bg.setGeometry(self.rect())
@@ -892,15 +937,7 @@ class EdgeDockWindow(QWidget):
         return labels.get(self.config.get("dock_edge", "right"), "右")
 
     def _show_hint(self) -> None:
-        edge = self._edge_label()
-        if self._is_cosmos_ui():
-            self.status_label.setText(
-                f"隐藏后：移到屏幕{edge}边缘的 ✦ 小星星，或按 Ctrl+Alt+T，或点托盘图标唤起"
-            )
-        else:
-            self.status_label.setText(
-                f"隐藏后：鼠标移到屏幕{edge}边缘细条，或按 Ctrl+Alt+T，或点托盘图标唤起"
-            )
+        self.peek_strip.setToolTip("移入展开任务窗口，也可以按 Ctrl+Alt+T")
         self._update_tray_tooltip()
 
     def _update_tray_tooltip(self) -> None:
@@ -945,6 +982,10 @@ class EdgeDockWindow(QWidget):
     def _apply_stylesheet(self) -> None:
         self._palette = theme.get_palette(self.config.get("theme"))
         opacity = self.config.get("opacity", 0.92)
+        app = QApplication.instance()
+        tooltip_style = theme.tooltip_qss(self._palette)
+        if app.styleSheet() != tooltip_style:
+            app.setStyleSheet(tooltip_style)
         qss = theme.panel_qss(self._palette, opacity)
         if self.config.get("theme") == "forest":
             qss += "\nQFrame#panel { background: transparent; border: none; }\n"
@@ -1099,7 +1140,7 @@ class EdgeDockWindow(QWidget):
         self.config = load_config()
         w = int(self.config.get("window_width", 460))
         h = int(self.config.get("window_height", 740))
-        self.resize(w, h)
+        self.resize(min(w, self._screen_rect().width()), min(h, self._screen_rect().height()))
         self._apply_window_mask()
         self._apply_stylesheet()
         self._setup_window()
@@ -1185,7 +1226,7 @@ class EdgeDockWindow(QWidget):
         self.peek_strip.hide()
 
     def _screen_rect(self) -> QRect:
-        screen = QApplication.primaryScreen()
+        screen = self.screen() or QApplication.primaryScreen()
         return screen.availableGeometry() if screen else QRect(0, 0, 1920, 1080)
 
     def _expanded_geometry(self) -> QRect:
@@ -1253,7 +1294,7 @@ class EdgeDockWindow(QWidget):
         self._update_tray_tooltip()
 
     def _auto_collapse(self):
-        if (self.config.get("auto_hide", True) and not self._is_typing()
+        if (self.config.get("auto_hide", True) and self.resize_handle.origin is None and not self._is_typing()
                 and not QApplication.activeModalWidget() and not QApplication.activePopupWidget()):
             self.collapse()
 
@@ -1276,7 +1317,7 @@ class EdgeDockWindow(QWidget):
     def leaveEvent(self, event) -> None:
         if self.galaxy_bg:
             self.galaxy_bg.set_mouse_local(QPointF(-9999.0, -9999.0))
-        if self.config.get("auto_hide", True) and not self._is_typing():
+        if self.config.get("auto_hide", True) and not self._is_typing() and self.resize_handle.origin is None:
             self._hide_timer.start(600)
         super().leaveEvent(event)
 
@@ -1318,7 +1359,29 @@ class EdgeDockWindow(QWidget):
         if self.panel and self.layout():
             self.layout().activate()
 
+    def _toggle_workspace_size(self):
+        previous = getattr(self, "_workspace_restore_size", None)
+        if previous is None:
+            self._workspace_restore_size = self.size()
+            self.resize(self._screen_rect().size())
+            self.expand_area_btn.setText("还原")
+        else:
+            self.resize(previous)
+            self._workspace_restore_size = None
+            self.expand_area_btn.setText("展开")
+        self.setGeometry(self._expanded_geometry())
+
+    def _position_resize_handle(self):
+        edge = self.config.get("dock_edge", "right")
+        self._grip_header.removeWidget(self.resize_handle)
+        self._grip_footer.removeWidget(self.resize_handle)
+        layout = self._grip_header if edge == "bottom" else self._grip_footer
+        layout.insertWidget(0 if edge == "right" else layout.count(), self.resize_handle)
+        self.resize_handle.configure(edge)
+
     def _save_window_size(self) -> None:
+        self._workspace_restore_size = None
+        self.expand_area_btn.setText("展开")
         self.config["window_width"] = self.width()
         self.config["window_height"] = self.height()
         self.config["size_chosen"] = True
@@ -1340,19 +1403,21 @@ class EdgeDockWindow(QWidget):
         dlg.exec()
 
     def _on_settings_saved(self, config: dict[str, Any]) -> None:
+        self._workspace_restore_size = None
+        self.expand_area_btn.setText("展开")
         previous_theme = self.config.get("theme")
         draft = self.input_edit.toPlainText()
         self.config = config
         self._palette = theme.get_palette(config["theme"])
         self._setup_window()
+        if previous_theme == config.get("theme"):
+            self._position_resize_handle()
         if previous_theme != config.get("theme"):
             self._rebuild_ui_for_theme()
             self.input_edit.setPlainText(draft)
         else:
-            self.resize(
-                int(config.get("window_width", 460)),
-                int(config.get("window_height", 740)),
-            )
+            self.resize(min(config["window_width"], self._screen_rect().width()),
+                        min(config["window_height"], self._screen_rect().height()))
             for scene in (self.forest, self.galaxy_bg, self.orbit_progress, self.motto_banner):
                 if scene and hasattr(scene, "config"):
                     scene.config = self.config

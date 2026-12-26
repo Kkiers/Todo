@@ -54,8 +54,6 @@ class TaskTitleLabel(WrappedLabel):
         del palette  # 星河 UI 固定高对比色，不随误选 light 主题变暗
         self._done = done
         font = self.font()
-        if font.pointSize() <= 0:
-            font.setPointSize(15)
         font.setStrikeOut(done)
         font.setWeight(QFont.Weight.DemiBold if not done else QFont.Weight.Normal)
         self.setFont(font)
