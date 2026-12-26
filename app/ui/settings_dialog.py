@@ -136,6 +136,10 @@ class SettingsDialog(QDialog):
         self.opacity_spin.setSingleStep(0.05)
         appearance.addRow("窗口不透明度", self.opacity_spin)
 
+        self.task_shade = QSpinBox()
+        self.task_shade.setRange(0, 100)
+        self.task_shade.setSuffix("%")
+        appearance.addRow("林地任务底色", self.task_shade)
         self.waves_check = QCheckBox("使用主题专属窗口轮廓")
         self.motion_check = QCheckBox("开启环境动画")
         self.compact_check = QCheckBox("精简显示，留出更多任务空间")
@@ -280,6 +284,7 @@ class SettingsDialog(QDialog):
         self.task_family.setCurrentFont(QFont(c.get("task_font_family") or "Microsoft YaHei UI"))
         self.task_font_spin.setValue(int(c.get("task_font", 15)))
         self.peek_spin.setValue(int(c.get("peek_size", 8)))
+        self.task_shade.setValue(c.get("forest_task_shade", 28))
         self.opacity_spin.setValue(float(c.get("opacity", 0.92)))
         self.always_top_check.setChecked(bool(c.get("always_on_top", True)))
         self.auto_hide_check.setChecked(bool(c.get("auto_hide", True)))
@@ -350,6 +355,7 @@ class SettingsDialog(QDialog):
     def _sync_controls(self) -> None:
         immersive = self._current_theme_name() in ("forest", "cosmos")
         if hasattr(self, "waves_check"):
+            self.task_shade.setEnabled(self._current_theme_name() == "forest")
             self.waves_check.setEnabled(immersive)
         blur_enabled = not immersive
         if hasattr(self, "blur_combo"):
@@ -423,6 +429,7 @@ class SettingsDialog(QDialog):
                 "task_font_family": self.task_family.currentFont().family(),
                 "peek_size": self.peek_spin.value(),
                 "opacity": self.opacity_spin.value(),
+                "forest_task_shade": self.task_shade.value(),
                 "blur_color": blur_color,
                 "always_on_top": self.always_top_check.isChecked(),
                 "auto_hide": self.auto_hide_check.isChecked(),

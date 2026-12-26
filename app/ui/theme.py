@@ -142,7 +142,7 @@ THEMES["forest"] = dict(
     text_faint="#A4C6C1", accent="#92EBCB", accent_text="#102C36",
     accent_hover="#BFFFF0", panel_bg="rgba(16,44,54,{alpha})",
     field_bg="rgba(22,61,68,0.96)", task_area_bg="rgba(10,40,47,0.88)", motto_bg="#165258",
-    motto_letter_bg="#102C36", card_bg="rgba(22,61,68,0.78)", card_hover="rgba(27,70,73,0.92)",
+    motto_letter_bg="#102C36", card_bg="transparent", card_hover="rgba(27,70,73,0.38)",
     star_gold="#FFDF93", check_border="#7BAAA3", danger="#FFAC9B",
 )
 DEFAULT_THEME = "forest"

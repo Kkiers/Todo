@@ -642,7 +642,7 @@ class EdgeDockWindow(QWidget):
 
         title_bar = QHBoxLayout()
         title_bar.setSpacing(6 if cosmos else 4)
-        title = QLabel({"cosmos": "✦ 我的星河", "forest": "林间小屋", "light": "今天想完成什么？"}.get(self.config.get("theme"), "Desktop TODO"))
+        title = QLabel({"cosmos": "✦ 我的星河", "forest": "星苔林地", "light": "今天想完成什么？"}.get(self.config.get("theme"), "Desktop TODO"))
         title.setObjectName("titleLabel")
         title_bar.addWidget(title)
         self.sky_ribbon = SkyRibbon(self.config["theme"], self._palette,
@@ -688,7 +688,7 @@ class EdgeDockWindow(QWidget):
         title_bar.addWidget(close_btn)
         panel_layout.addLayout(title_bar)
         if self.config.get("theme") == "forest":
-            panel_layout.addSpacing(65)
+            panel_layout.addSpacing(16)
 
         self.motto_banner = MottoBanner()
         self.motto_banner.changed.connect(self._on_motto_changed)
@@ -760,11 +760,11 @@ class EdgeDockWindow(QWidget):
         self.input_edit.setTabChangesFocus(True)
         self.input_edit.setObjectName("groupAddField")
         self.input_edit.setStyleSheet(theme.group_header_controls_qss(theme.get_palette(self.config["theme"]))["add_field"])
-        self.input_edit.setFixedHeight(48)
+        self.input_edit.setFixedHeight(38)
         self.input_edit.setPlaceholderText("随手记一件事…  Ctrl+Enter 添加")
         self.input_edit.installEventFilter(self)
         self.input_edit.document().documentLayout().documentSizeChanged.connect(
-            lambda size: self.input_edit.setFixedHeight(max(48, min(116, int(size.height())+22))))
+            lambda size: self.input_edit.setFixedHeight(max(38, min(116, int(size.height())+10))))
         if cosmos:
             self.input_edit.textChanged.connect(lambda: self._on_input_changed(self.input_edit.toPlainText()))
         input_row.addWidget(self.input_edit, 1)
@@ -773,15 +773,7 @@ class EdgeDockWindow(QWidget):
         self.quick_btn.setObjectName("primaryBtn")
         self.quick_btn.clicked.connect(self._quick_add)
         input_row.addWidget(self.quick_btn)
-        self.send_btn = QPushButton("AI 拆分")
-        self.send_btn.setObjectName("iconBtn")
-        self.send_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.send_btn.clicked.connect(self._on_submit)
-
-        panel_layout.addLayout(input_row)
-
-        action_row = QHBoxLayout()
-        action_row.setSpacing(8)
+        action_row = input_row
         self.create_group_btn = QPushButton("新建任务组")
         self.create_group_btn.setObjectName("primaryBtn")
         self.create_group_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -791,6 +783,10 @@ class EdgeDockWindow(QWidget):
         self.more_btn.setObjectName("iconBtn")
         self.more_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.more_menu = QMenu(self)
+        self.send_btn = self.more_menu.addAction("AI 拆分输入的计划")
+        self.send_btn.triggered.connect(self._on_submit)
+        self.archive_btn = self.more_menu.addAction("打开归档")
+        self.archive_btn.triggered.connect(self._open_archive)
         self.regroup_action = self.more_menu.addAction("用 AI 整理任务组")
         self.regroup_action.triggered.connect(self._on_regroup_clicked)
         self.clear_done_action = self.more_menu.addAction("归档已完成任务")
@@ -799,13 +795,6 @@ class EdgeDockWindow(QWidget):
         self.clear_all_action.triggered.connect(self._clear_all)
         self.more_btn.setMenu(self.more_menu)
         action_row.addWidget(self.more_btn)
-        self.archive_btn = QPushButton("归档")
-        self.archive_btn.setObjectName("iconBtn")
-        self.archive_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.archive_btn.clicked.connect(self._open_archive)
-        action_row.addWidget(self.archive_btn)
-        action_row.addStretch(1)
-        action_row.addWidget(self.send_btn)
         self.resize_handle = ResizeHandle(self)
         self._grip_footer = action_row
         self._grip_header = title_bar
@@ -976,8 +965,11 @@ class EdgeDockWindow(QWidget):
     def _apply_window_mask(self) -> None:
         current_theme = self.config.get("theme")
         if current_theme in ("forest", "cosmos"):
-            shape = forest_outline if current_theme == "forest" else cosmos_outline
-            path = shape(self.width(), self.height(), bool(self.config.get("waves", True)))
+            shaped = bool(self.config.get("waves", True))
+            if current_theme == "forest":
+                path = forest_outline(self.width(), self.height(), shaped, self.config.get("dock_edge","right"))
+            else:
+                path = cosmos_outline(self.width(), self.height(), shaped)
             self.setMask(QRegion(path.toFillPolygon().toPolygon()))
         else:
             self.clearMask()
@@ -1030,6 +1022,9 @@ class EdgeDockWindow(QWidget):
                 self.scroll.viewport().setStyleSheet(
                     f"background: {self._palette['task_area_bg']}; border: none;"
                 )
+        if self.config.get("theme") == "forest":
+            alpha = round(255 * self.config.get("forest_task_shade", 28) / 100)
+            self.scroll.viewport().setStyleSheet(f"background-color: rgba(10, 30, 32, {alpha}); border: none;")
         input_style = theme.group_header_controls_qss(self._palette)["add_field"]
         self.input_edit.setStyleSheet(input_style + "QTextEdit#groupAddField {" + theme.task_type_style(self.config) + "}")
         self._refresh_task_rows_theme()
@@ -1852,7 +1847,7 @@ class EdgeDockWindow(QWidget):
         if self.forest:
             self.forest.progress(done, total, any(self._group_fully_done(group["id"]) for group in self.groups))
             if self.stars_label:
-                self.stars_label.setText("小屋亮灯了" if self.forest.lit else
+                self.stars_label.setText("溪谷的灯亮了" if self.forest.lit else
                                          "萤火来啦" if done else "从一件小事开始")
 
     def _persist_tasks(self) -> None:
