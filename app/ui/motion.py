@@ -14,15 +14,47 @@ class SkyRibbon(QWidget):
         self.enabled = enabled
         self.setFixedHeight(28)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAccessibleName("互动场景")
+        self.setToolTip("移动鼠标探索，单击或按空格唤起场景")
+        self.target = 0.5
+        self.last_input = -5000
+        self.last_click = -5000
         self.clock = QElapsedTimer()
         self.clock.start()
         self.timer = QTimer(self)
         self.timer.setInterval(40)
         self.timer.timeout.connect(self.update)
 
+    def respond(self, fraction):
+        if self.enabled:
+            self.target = max(0, min(1, fraction))
+            self.last_input = self.clock.elapsed()
+            self.update()
+
+    def mouseMoveEvent(self, event):
+        self.respond(event.position().x() / max(1, self.width()))
+
+    def mousePressEvent(self, event):
+        if self.enabled and event.button() == Qt.MouseButton.LeftButton:
+            self.respond(event.position().x() / max(1, self.width()))
+            self.last_click = self.clock.elapsed()
+            event.accept()
+        else:
+            super().mousePressEvent(event)
+
+    def keyPressEvent(self, event):
+        if self.enabled and event.key() in (Qt.Key.Key_Space, Qt.Key.Key_Return):
+            self.respond(0.5)
+            self.last_click = self.clock.elapsed()
+            event.accept()
+        else:
+            super().keyPressEvent(event)
+
     def set_animated(self, enabled):
         self.enabled = enabled
+        self.setCursor(Qt.CursorShape.PointingHandCursor if enabled else Qt.CursorShape.ArrowCursor)
         if enabled and self.isVisible():
             self.timer.start()
         else:
@@ -40,11 +72,27 @@ class SkyRibbon(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         width = max(1, self.width())
         seconds = self.clock.elapsed() / 1000 if self.timer.isActive() else 0
+        now = self.clock.elapsed()
+        response = max(0, 1-(now-self.last_input)/1700) if self.enabled else 0
+        target = self.target*width
+        pulse = (now-self.last_click)/1400
+        if self.enabled and 0 <= pulse < 1:
+            painter.save()
+            painter.setPen(QPen(self.light, 1.8))
+            painter.setOpacity(1-pulse)
+            for index in range(18):
+                direction = index*math.tau/18
+                distance = (6+90*pulse)*(0.7+0.3*math.sin(index*7))
+                left = target+distance*math.cos(direction)
+                height = 14+distance*.27*math.sin(direction)
+                painter.drawLine(QPointF(left,height),QPointF(left+4*math.cos(direction),height+2*math.sin(direction)))
+            painter.restore()
         painter.setPen(QPen(self.ink, 1.4))
         if self.name == "forest":
             for index in range(7):
                 left = (seconds*21 + index*19) % (width+50) - 25
                 height = 12 + 6*math.sin(seconds*0.8 + index*0.9)
+                left += (target-left)*response*.65
                 wing = 4*math.sin(seconds*5 + index)
                 bird = QPainterPath(QPointF(left-5, height-wing))
                 bird.quadTo(left-2, height-2, left, height+2)
@@ -55,7 +103,8 @@ class SkyRibbon(QWidget):
                 left = (seconds*13 + index*47) % (width+14) - 7
                 height = 13 + 6*math.sin(seconds+index)
                 painter.save()
-                painter.translate(left, height)
+                left += (left-target)*response*.65
+                painter.translate(left, height-response*5)
                 painter.rotate(24*math.sin(seconds+index)+30)
                 painter.drawLine(QPointF(0, 5), QPointF(0, -1))
                 for offset in (-4, -2, 0, 2, 4):
@@ -66,7 +115,7 @@ class SkyRibbon(QWidget):
                 orbit = QRectF(width*(index+.1)/4, 5+index%2*3, width*.21, 12)
                 painter.setOpacity(.35)
                 painter.drawEllipse(orbit)
-                angle = seconds*(1+index*.13)+index
+                angle = seconds*(1+index*.13)+index + response*math.pi*(self.target-.5)*2
                 center = orbit.center()
                 planet = QPointF(center.x()+orbit.width()*.5*math.cos(angle),
                                  center.y()+orbit.height()*.5*math.sin(angle))
@@ -79,6 +128,7 @@ class SkyRibbon(QWidget):
                 curtain = QPainterPath()
                 for left in range(0, width+6, 5):
                     height = 10+index*3+6*math.sin(left*.043+seconds+index*.65)
+                    height -= response*10*math.exp(-((left-target)/32)**2)
                     if left:
                         curtain.lineTo(left,height)
                     else:

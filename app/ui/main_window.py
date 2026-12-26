@@ -289,6 +289,7 @@ class ResizeHandle(QLabel):
 class TaskRow(QWidget):
     changed = pyqtSignal()
     remove_requested = pyqtSignal(str)
+    hovered = pyqtSignal(float)
     completed = pyqtSignal()
     uncompleted = pyqtSignal()
 
@@ -400,6 +401,10 @@ class TaskRow(QWidget):
     def _toggle_done(self) -> None:
         self._set_done(not self._is_done())
 
+    def enterEvent(self, event):
+        self.hovered.emit(event.position().x() / max(1, self.width()))
+        super().enterEvent(event)
+
     def _label_clicked(self, event: QMouseEvent) -> None:
         if not self._editing:
             self._click_timer.start()
@@ -479,6 +484,8 @@ class TaskRow(QWidget):
             font.setStrikeOut(done)
             self.title_label.setFont(font)
             self.title_label.setStyleSheet(theme.task_label_qss(self._palette, done, self._config.get("task_font", 15)))
+        self.title_label.setStyleSheet(self.title_label.styleSheet() + theme.task_type_style(self._config))
+        self.edit_field.setStyleSheet(theme.task_type_style(self._config))
 
     def _on_checkbox_toggle(self) -> None:
         self._handle_toggle(self._is_done(), completed=self._done_callback, dismissed=self._done_dismiss)
@@ -1023,6 +1030,8 @@ class EdgeDockWindow(QWidget):
                 self.scroll.viewport().setStyleSheet(
                     f"background: {self._palette['task_area_bg']}; border: none;"
                 )
+        input_style = theme.group_header_controls_qss(self._palette)["add_field"]
+        self.input_edit.setStyleSheet(input_style + "QTextEdit#groupAddField {" + theme.task_type_style(self.config) + "}")
         self._refresh_task_rows_theme()
         self._apply_motto()
         if self.forest:
@@ -1537,6 +1546,7 @@ class EdgeDockWindow(QWidget):
                 )
                 row._done_callback = lambda r=row: self._on_task_toggled(r)
                 row._done_dismiss = lambda r=row: self._on_task_undone(r)
+                row.hovered.connect(self.sky_ribbon.respond)
                 row.changed.connect(self._persist_tasks)
                 row.completed.connect(lambda r=row: self._schedule_slide_to_bottom(r))
                 row.uncompleted.connect(lambda r=row: self._reorder_row_instant(r))
@@ -1689,7 +1699,7 @@ class EdgeDockWindow(QWidget):
         field.setPlaceholderText("写下任务，按 Ctrl+Enter 保存。Esc 放弃。可输入多行内容")
         field.setMinimumHeight(68)
         field.setMaximumHeight(150)
-        field.setStyleSheet(theme.group_header_controls_qss(self._palette)["add_field"])
+        field.setStyleSheet(styles["add_field"] + "QTextEdit#groupAddField {" + theme.task_type_style(self.config) + "}")
         field.installEventFilter(self)
         field.textChanged.connect(self._follow_add_field)
         self._active_add_field = field
@@ -1761,6 +1771,7 @@ class EdgeDockWindow(QWidget):
         )
         row._done_callback = lambda r=row: self._on_task_toggled(r)
         row._done_dismiss = lambda r=row: self._on_task_undone(r)
+        row.hovered.connect(self.sky_ribbon.respond)
         row.changed.connect(self._persist_tasks)
         row.completed.connect(lambda r=row: self._schedule_slide_to_bottom(r))
         row.uncompleted.connect(lambda r=row: self._reorder_row_instant(r))

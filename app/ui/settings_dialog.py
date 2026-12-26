@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -13,6 +14,7 @@ from PyQt6.QtWidgets import (
     QDialogButtonBox,
     QDoubleSpinBox,
     QFormLayout,
+    QFontComboBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -117,10 +119,17 @@ class SettingsDialog(QDialog):
         self.theme_combo.currentIndexChanged.connect(self._on_theme_changed)
         appearance.addRow("主题", self.theme_combo)
 
+        self.task_family = QFontComboBox()
+        appearance.addRow("任务字体", self.task_family)
         self.task_font_spin = QSpinBox()
-        self.task_font_spin.setRange(12, 24)
+        self.task_font_spin.setRange(12, 36)
         self.task_font_spin.setSuffix(" px")
-        appearance.addRow("任务文字", self.task_font_spin)
+        appearance.addRow("字号", self.task_font_spin)
+        self.font_preview = QLabel("把今天想做的一件事写下来")
+        self.font_preview.setWordWrap(True)
+        appearance.addRow("预览", self.font_preview)
+        self.task_family.currentFontChanged.connect(self._preview_font)
+        self.task_font_spin.valueChanged.connect(self._preview_font)
 
         self.opacity_spin = QDoubleSpinBox()
         self.opacity_spin.setRange(0.5, 1.0)
@@ -268,6 +277,7 @@ class SettingsDialog(QDialog):
 
         self.width_spin.setValue(int(c.get("window_width", 460)))
         self.height_spin.setValue(int(c.get("window_height", 740)))
+        self.task_family.setCurrentFont(QFont(c.get("task_font_family") or "Microsoft YaHei UI"))
         self.task_font_spin.setValue(int(c.get("task_font", 15)))
         self.peek_spin.setValue(int(c.get("peek_size", 8)))
         self.opacity_spin.setValue(float(c.get("opacity", 0.92)))
@@ -318,6 +328,11 @@ class SettingsDialog(QDialog):
     def _current_theme_name(self) -> str:
         index = max(0, self.theme_combo.currentIndex())
         return self.THEME_OPTIONS[index][1]
+
+    def _preview_font(self):
+        style = theme.task_type_style({"task_font_family": self.task_family.currentFont().family(),
+                                      "task_font": self.task_font_spin.value()})
+        self.font_preview.setStyleSheet(style)
 
     def _apply_theme(self) -> None:
         self.setStyleSheet(theme.dialog_qss(theme.get_palette(self._current_theme_name())))
@@ -405,6 +420,7 @@ class SettingsDialog(QDialog):
                 "window_width": self.width_spin.value(),
                 "window_height": self.height_spin.value(),
                 "task_font": self.task_font_spin.value(),
+                "task_font_family": self.task_family.currentFont().family(),
                 "peek_size": self.peek_spin.value(),
                 "opacity": self.opacity_spin.value(),
                 "blur_color": blur_color,

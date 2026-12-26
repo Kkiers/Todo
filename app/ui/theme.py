@@ -1018,3 +1018,9 @@ def archive_qss(p: dict[str, Any]) -> str:
 def tooltip_qss(palette: dict[str, Any]) -> str:
     return (f"QToolTip {{ color: {_dialog_label(palette)}; background-color: {_dialog_bg(palette)}; "
             f"border: 1px solid {_dialog_field_border(palette)}; padding: 4px 7px; }}")
+
+
+def task_type_style(config):
+    import json
+    family = json.dumps(config.get("task_font_family") or "Microsoft YaHei UI", ensure_ascii=False)
+    return f"font-family: {family}; font-size: {int(config.get('task_font', 15))}px;"
