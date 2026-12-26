@@ -17,21 +17,30 @@ def canopy():
 
 @lru_cache(maxsize=16)
 def woodland_edges(width, height, edge):
-    body = QPainterPath(QPointF(135, 55))
-    body.cubicTo(310,25,600,47,769,67)
-    body.quadTo(869,73,854,195)
+    if edge == "top":
+        body = QPainterPath(QPointF(126, 0))
+        body.lineTo(772, 0)
+        body.cubicTo(833,0,861,42,854,195)
+    else:
+        body = QPainterPath(QPointF(135, 55))
+        body.cubicTo(310,25,600,47,769,67)
+        body.quadTo(869,73,854,195)
     body.cubicTo(833,377,869,570,841,672)
     body.quadTo(825,755,749,751)
     body.cubicTo(515,744,301,766,140,735)
     body.quadTo(49,721,59,624)
     body.cubicTo(74,430,44,310,61,168)
-    body.quadTo(61,65,135,55)
+    if edge == "top":
+        body.cubicTo(58,75,58,0,126,0)
+    else:
+        body.quadTo(61,65,135,55)
     body.closeSubpath()
     # Extend the scene to the docking edge while keeping foliage upright.
-    seams = {"top": QRectF(123,0,655,80), "bottom": QRectF(135,713,618,87),
+    seams = {"bottom": QRectF(135,713,618,87),
              "left": QRectF(0,160,80,474), "right": QRectF(824,160,76,474)}
     seam = QPainterPath()
-    seam.addRoundedRect(seams[edge].adjusted(-2,-2,2,2),2,2)
+    if edge in seams:
+        seam.addRoundedRect(seams[edge].adjusted(-2,-2,2,2),2,2)
     body = QTransform.fromScale(width/900,height/800).map(body.united(seam))
     region = QRegion(body.toFillPolygon().toPolygon())
     leaves = canopy().scaled(width,height,Qt.AspectRatioMode.IgnoreAspectRatio,
@@ -50,15 +59,20 @@ def forest_outline(w, h, organic, edge="right"):
     return path
 
 
-def cosmos_outline(w, h, flowing):
+def cosmos_outline(w, h, flowing, edge=None):
     """星河主题使用流动、轻盈的波纹轮廓。"""
     path = QPainterPath()
     if not flowing:
         path.addRoundedRect(QRectF(0, 0, w, h), 22, 22)
         return path
-    path.moveTo(38, 5)
-    path.cubicTo(w*.30, 17, w*.63, -2, w-38, 6)
-    path.quadTo(w-4, 8, w-5, 42)
+    if edge == "top":
+        path.moveTo(38, 0)
+        path.lineTo(w-38, 0)
+        path.quadTo(w-5, 0, w-5, 42)
+    else:
+        path.moveTo(38, 5)
+        path.cubicTo(w*.30, 17, w*.63, -2, w-38, 6)
+        path.quadTo(w-4, 8, w-5, 42)
     for inset, ratio in [(25,.18),(4,.30),(28,.43),(5,.56),(24,.70),(5,.84),(18,.94)]:
         previous = path.currentPosition()
         target = QPointF(w-inset, h*ratio)
@@ -71,7 +85,8 @@ def cosmos_outline(w, h, flowing):
         target = QPointF(inset, h*ratio)
         middle = (previous.y()+target.y())/2
         path.cubicTo(previous.x(), middle, target.x(), middle, target.x(), target.y())
-    path.quadTo(10, 5, 38, 5)
+    upper = 0 if edge == "top" else 5
+    path.quadTo(10, upper, 38, upper)
     path.closeSubpath()
     return path
 

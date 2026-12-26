@@ -637,8 +637,7 @@ class EdgeDockWindow(QWidget):
             self.panel.setStyleSheet("background: transparent; border: none;")
 
         panel_layout = QVBoxLayout(self.panel)
-        inset = max(10, min(54, (self.width()-370)//9))
-        panel_layout.setContentsMargins(inset, max(24,min(72,self.height()//10)), inset, max(30,self.height()//15))
+        self._update_panel_margins()
         panel_layout.setSpacing(6)
 
         title_bar = QHBoxLayout()
@@ -847,6 +846,7 @@ class EdgeDockWindow(QWidget):
         w = int(self.config.get("window_width", 460))
         h = int(self.config.get("window_height", 740))
         self.resize(min(w, self._screen_rect().width()), min(h, self._screen_rect().height()))
+        self._update_panel_margins()
         self._apply_window_mask()
         if self.galaxy_bg:
             self.galaxy_bg.setGeometry(self.rect())
@@ -922,10 +922,14 @@ class EdgeDockWindow(QWidget):
         else:
             self.expand()
 
-    def resizeEvent(self, event) -> None:
+    def _update_panel_margins(self):
         if getattr(self, "panel", None) and self.panel.layout():
             inset = max(10, min(54, (self.width()-370)//9))
-            self.panel.layout().setContentsMargins(inset, max(24,min(72,self.height()//10)), inset, max(30,self.height()//15))
+            top = 10 if self.config.get("dock_edge") == "top" else max(24,min(72,self.height()//10))
+            self.panel.layout().setContentsMargins(inset, top, inset, max(30,self.height()//15))
+
+    def resizeEvent(self, event) -> None:
+        self._update_panel_margins()
         if self.galaxy_bg:
             self.galaxy_bg.setGeometry(self.rect())
             self._stack_galaxy_background()
@@ -947,7 +951,7 @@ class EdgeDockWindow(QWidget):
             if current_theme == "forest":
                 path = forest_outline(self.width(), self.height(), shaped, self.config.get("dock_edge","right"))
             else:
-                path = cosmos_outline(self.width(), self.height(), shaped)
+                path = cosmos_outline(self.width(), self.height(), shaped, self.config.get("dock_edge"))
             self.setMask(QRegion(path.toFillPolygon().toPolygon()))
         else:
             self.clearMask()
@@ -1407,6 +1411,7 @@ class EdgeDockWindow(QWidget):
         self._setup_window()
         if previous_theme == config.get("theme"):
             self._position_resize_handle()
+            self._update_panel_margins()
         if previous_theme != config.get("theme"):
             self._rebuild_ui_for_theme()
             self.input_edit.setPlainText(draft)
