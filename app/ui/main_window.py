@@ -1340,12 +1340,29 @@ class EdgeDockWindow(QWidget):
         dlg.exec()
 
     def _on_settings_saved(self, config: dict[str, Any]) -> None:
+        previous_theme = self.config.get("theme")
         draft = self.input_edit.toPlainText()
         self.config = config
         self._palette = theme.get_palette(config["theme"])
         self._setup_window()
-        self._rebuild_ui_for_theme()
-        self.input_edit.setPlainText(draft)
+        if previous_theme != config.get("theme"):
+            self._rebuild_ui_for_theme()
+            self.input_edit.setPlainText(draft)
+        else:
+            self.resize(
+                int(config.get("window_width", 460)),
+                int(config.get("window_height", 740)),
+            )
+            for scene in (self.forest, self.galaxy_bg, self.orbit_progress, self.motto_banner):
+                if scene and hasattr(scene, "config"):
+                    scene.config = self.config
+            self._apply_window_mask()
+            self._apply_stylesheet()
+            self._apply_motto()
+            self._apply_compact_mode(bool(config.get("compact_mode", False)))
+            self._reload_tasks_ui()
+            self._scene_motion(True)
+            QTimer.singleShot(100, self._apply_blur)
         self.expand(immediate=True)
 
     def _cancel_task_motion(self) -> None:

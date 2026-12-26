@@ -757,6 +757,20 @@ def dialog_qss(p: dict[str, Any]) -> str:
         font-size: 11px;
         font-weight: normal;
     }}
+    QLabel#settingsSectionTitle {{
+        color: {p['accent']};
+        font-size: 16px;
+        font-weight: 700;
+        padding-top: 10px;
+    }}
+    QLabel#settingsError {{
+        color: #FF8E86;
+        background: rgba(150, 35, 35, 45);
+        border: 1px solid rgba(255, 142, 134, 100);
+        border-radius: 8px;
+        padding: 7px 10px;
+        font-size: 12px;
+    }}
     QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{
         background: {field_bg};
         border: 1px solid {field_border};

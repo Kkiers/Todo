@@ -20,6 +20,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "theme": "forest",
     "waves": True,
     "scene_motion": True,
+    "compact_mode": False,
+    "size_chosen": False,
     "task_font": 15,
     "dock_edge": "right",
     "window_width": 460,

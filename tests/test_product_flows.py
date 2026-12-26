@@ -10,12 +10,12 @@ from unittest.mock import patch
 
 from PyQt6.QtCore import QPoint, Qt
 from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication, QDialogButtonBox
 
 from app import config
 from app.config import DEFAULT_CONFIG
 from app.services.task_store import load_task_data, save_task_data
-from app.ui import main_window, theme
+from app.ui import main_window, settings_dialog, theme
 from app.ui.forest import cosmos_outline, outline
 from app.ui.main_window import EdgeDockWindow, TaskRow
 from app.ui.settings_dialog import SettingsDialog
@@ -131,6 +131,78 @@ class ProductFlowTests(unittest.TestCase):
         self.assertIn("星河深空", themes)
         self.assertEqual(len(set(celebrations)), len(celebrations))
         dialog.close()
+
+    def test_settings_save_preserves_disabled_celebration_style(self):
+        saved = {}
+        with (
+            patch.object(settings_dialog, "load_config", lambda: dict(self.app_config)),
+            patch.object(settings_dialog, "save_config", lambda value: saved.update(value)),
+        ):
+            dialog = SettingsDialog(self.window)
+            dialog.celebration_combo.setCurrentIndex(2)
+            dialog.celebration_check.setChecked(False)
+            dialog._save()
+        self.assertFalse(saved["celebration_enabled"])
+        self.assertEqual(saved["celebration_style"], "confetti")
+
+    def test_immersive_theme_keeps_existing_custom_blur_color(self):
+        saved = {}
+        base = dict(self.app_config, theme="dark", blur_color="#AA223344")
+        with (
+            patch.object(settings_dialog, "load_config", lambda: dict(base)),
+            patch.object(settings_dialog, "save_config", lambda value: saved.update(value)),
+        ):
+            dialog = SettingsDialog(self.window)
+            dialog.theme_combo.setCurrentIndex(0)
+            dialog._save()
+        self.assertEqual(saved["theme"], "forest")
+        self.assertEqual(saved["blur_color"], "#AA223344")
+
+    def test_settings_reject_invalid_custom_blur_and_api_url(self):
+        saved = {}
+        with (
+            patch.object(settings_dialog, "load_config", lambda: dict(self.app_config)),
+            patch.object(settings_dialog, "save_config", lambda value: saved.update(value)),
+        ):
+            dialog = SettingsDialog(self.window)
+            dialog.theme_combo.setCurrentIndex(3)
+            dialog.blur_combo.setCurrentIndex(len(dialog.BLUR_PRESETS) + 1)
+            dialog.blur_custom.setText("#BAD")
+            dialog._save()
+            self.assertFalse(saved)
+            self.assertIn("#RRGGBB", dialog.error_label.text())
+            dialog.blur_custom.setText("#AA223344")
+            dialog.api_base_edit.setText("deepseek.example.com")
+            dialog._save()
+            self.assertFalse(saved)
+            self.assertIn("http", dialog.error_label.text())
+            dialog.close()
+
+    def test_settings_controls_follow_selected_theme(self):
+        with patch.object(settings_dialog, "load_config", lambda: dict(self.app_config)):
+            dialog = SettingsDialog(self.window)
+        self.assertTrue(dialog.waves_check.isEnabled())
+        self.assertFalse(dialog.blur_combo.isEnabled())
+        dialog.theme_combo.setCurrentIndex(3)
+        self.assertFalse(dialog.waves_check.isEnabled())
+        self.assertTrue(dialog.blur_combo.isEnabled())
+        dialog.motto_check.setChecked(False)
+        self.assertFalse(dialog.motto_edit.isEnabled())
+        buttons = dialog.findChild(QDialogButtonBox)
+        self.assertEqual(buttons.button(QDialogButtonBox.StandardButton.Save).text(), "保存")
+        self.assertEqual(buttons.button(QDialogButtonBox.StandardButton.Cancel).text(), "取消")
+        dialog.close()
+
+    def test_non_theme_settings_apply_without_rebuilding_main_panel(self):
+        panel = self.window.panel
+        self.window.input_edit.setPlainText("Keep this draft")
+        updated = dict(self.app_config, window_width=520, task_font=19)
+        self.window._on_settings_saved(updated)
+        self.app.processEvents()
+        self.assertIs(self.window.panel, panel)
+        self.assertEqual(self.window.width(), 520)
+        self.assertEqual(self.window.input_edit.toPlainText(), "Keep this draft")
+        self.assertEqual(self.window._task_rows()[0].title_label.font().pixelSize(), 19)
 
     def test_scene_motion_setting_controls_forest_timer(self):
         self.window.forest.set_animated(True)

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QApplication,
@@ -56,6 +58,7 @@ class SettingsDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._config = load_config()
+        self._loading = True
         self.setWindowTitle("林间小屋设置" if self._config.get("theme") == "forest" else "设置")
         self.setMinimumWidth(420)
         self.setMinimumHeight(360)
@@ -74,6 +77,20 @@ class SettingsDialog(QDialog):
             self.setMaximumHeight(560)
             self.resize(440, 520)
 
+    def _section(self, layout: QVBoxLayout, title: str, description: str) -> QFormLayout:
+        heading = QLabel(title)
+        heading.setObjectName("settingsSectionTitle")
+        layout.addWidget(heading)
+        detail = QLabel(description)
+        detail.setObjectName("hintLabel")
+        detail.setWordWrap(True)
+        layout.addWidget(detail)
+        form = QFormLayout()
+        form.setSpacing(10)
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        layout.addLayout(form)
+        return form
+
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 14, 16, 12)
@@ -88,123 +105,148 @@ class SettingsDialog(QDialog):
         scroll_content = QWidget()
         scroll_content.setObjectName("settingsScrollContent")
         scroll_layout = QVBoxLayout(scroll_content)
-        scroll_layout.setContentsMargins(0, 0, 4, 0)
-        scroll_layout.setSpacing(8)
+        scroll_layout.setContentsMargins(0, 0, 6, 0)
+        scroll_layout.setSpacing(9)
 
-        form = QFormLayout()
-        form.setSpacing(10)
-
+        appearance = self._section(
+            scroll_layout, "外观", "主题决定场景、窗口轮廓和配色。浅色与深色主题使用规整圆角。"
+        )
         self.theme_combo = QComboBox()
         for label, _ in self.THEME_OPTIONS:
             self.theme_combo.addItem(label)
         self.theme_combo.currentIndexChanged.connect(self._on_theme_changed)
-        form.addRow("主题", self.theme_combo)
-
-        self.api_key_edit = QLineEdit()
-        self.api_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
-        self.api_key_edit.setPlaceholderText("sk-...")
-        form.addRow("DeepSeek API Key", self.api_key_edit)
-
-        self.api_base_edit = QLineEdit()
-        form.addRow("API 地址", self.api_base_edit)
-
-        self.model_edit = QLineEdit()
-        form.addRow("模型", self.model_edit)
-
-        self.dock_combo = QComboBox()
-        self.dock_combo.addItems(["上边缘", "下边缘", "左边缘", "右边缘"])
-        form.addRow("停靠位置", self.dock_combo)
-
-        self.width_spin = QSpinBox()
-        self.width_spin.setRange(400, 900)
-        form.addRow("窗口宽度", self.width_spin)
-
-        self.height_spin = QSpinBox()
-        self.height_spin.setRange(520, 1400)
-        form.addRow("窗口高度", self.height_spin)
+        appearance.addRow("主题", self.theme_combo)
 
         self.task_font_spin = QSpinBox()
         self.task_font_spin.setRange(12, 24)
-        form.addRow("任务文字大小", self.task_font_spin)
-
-        self.peek_spin = QSpinBox()
-        self.peek_spin.setRange(4, 24)
-        form.addRow("隐藏时露出宽度", self.peek_spin)
+        self.task_font_spin.setSuffix(" px")
+        appearance.addRow("任务文字", self.task_font_spin)
 
         self.opacity_spin = QDoubleSpinBox()
         self.opacity_spin.setRange(0.5, 1.0)
         self.opacity_spin.setSingleStep(0.05)
-        form.addRow("窗口不透明度", self.opacity_spin)
+        appearance.addRow("窗口不透明度", self.opacity_spin)
 
         self.waves_check = QCheckBox("使用主题专属窗口轮廓")
         self.motion_check = QCheckBox("开启环境动画")
         self.compact_check = QCheckBox("精简显示，留出更多任务空间")
-        form.addRow("外观", self.waves_check)
-        form.addRow("动效", self.motion_check)
-        form.addRow("布局", self.compact_check)
+        appearance.addRow("", self.waves_check)
+        appearance.addRow("", self.motion_check)
+        appearance.addRow("", self.compact_check)
+
+        window = self._section(
+            scroll_layout, "窗口行为", "设置停靠位置、隐藏方式和窗口尺寸。"
+        )
+        self.dock_combo = QComboBox()
+        self.dock_combo.addItems(["上边缘", "下边缘", "左边缘", "右边缘"])
+        window.addRow("停靠位置", self.dock_combo)
+
+        size_row = QHBoxLayout()
+        self.width_spin = QSpinBox()
+        self.width_spin.setRange(400, 900)
+        self.width_spin.setSuffix(" px")
+        self.height_spin = QSpinBox()
+        self.height_spin.setRange(520, 1400)
+        self.height_spin.setSuffix(" px")
+        size_row.addWidget(self.width_spin)
+        size_row.addWidget(QLabel("×"))
+        size_row.addWidget(self.height_spin)
+        window.addRow("窗口尺寸", size_row)
+
+        self.peek_spin = QSpinBox()
+        self.peek_spin.setRange(4, 24)
+        self.peek_spin.setSuffix(" px")
+        window.addRow("隐藏后露出", self.peek_spin)
+
+        self.always_top_check = QCheckBox("窗口始终置顶")
+        self.auto_hide_check = QCheckBox("鼠标离开后自动隐藏到边缘")
+        window.addRow("", self.always_top_check)
+        window.addRow("", self.auto_hide_check)
 
         blur_row = QHBoxLayout()
         self.blur_combo = QComboBox()
+        self.blur_combo.addItem("跟随主题")
         for label, _ in self.BLUR_PRESETS:
             self.blur_combo.addItem(label)
+        self.blur_combo.addItem("自定义")
+        self.blur_combo.currentIndexChanged.connect(self._select_blur_preset)
         self.blur_custom = QLineEdit()
         self.blur_custom.setPlaceholderText("#AARRGGBB")
+        self.blur_custom.textEdited.connect(self._custom_blur_changed)
         blur_row.addWidget(self.blur_combo, 2)
         blur_row.addWidget(self.blur_custom, 1)
-        form.addRow("磨砂配色", blur_row)
+        window.addRow("磨砂配色", blur_row)
+        self.blur_hint = QLabel("月光森林和星河使用完整场景，磨砂配色只用于浅色与深色主题。")
+        self.blur_hint.setObjectName("hintLabel")
+        self.blur_hint.setWordWrap(True)
+        window.addRow("", self.blur_hint)
 
-        self.always_top_check = QCheckBox("窗口始终置顶")
-        form.addRow("", self.always_top_check)
+        ai = self._section(
+            scroll_layout, "AI 拆分", "手动建组和添加任务无需密钥。这里仅影响 AI 拆分与整理。"
+        )
+        key_row = QHBoxLayout()
+        self.api_key_edit = QLineEdit()
+        self.api_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self.api_key_edit.setPlaceholderText("sk-...")
+        self.show_key_btn = QPushButton("显示")
+        self.show_key_btn.setCheckable(True)
+        self.show_key_btn.setFixedWidth(58)
+        self.show_key_btn.toggled.connect(self._toggle_api_key)
+        key_row.addWidget(self.api_key_edit, 1)
+        key_row.addWidget(self.show_key_btn)
+        ai.addRow("API Key", key_row)
 
-        self.auto_hide_check = QCheckBox("鼠标离开后自动隐藏到边缘")
-        form.addRow("", self.auto_hide_check)
+        self.api_base_edit = QLineEdit()
+        ai.addRow("API 地址", self.api_base_edit)
+        self.model_edit = QLineEdit()
+        ai.addRow("模型", self.model_edit)
 
+        feedback = self._section(
+            scroll_layout, "鼓励反馈", "完成任务时给出适量反馈，签名用于首页的短句和寄语。"
+        )
         self.celebration_check = QCheckBox("完成任务时播放庆祝特效")
-        form.addRow("", self.celebration_check)
-
+        feedback.addRow("", self.celebration_check)
         self.celebration_combo = QComboBox()
         for label, _ in self.CELEBRATION_OPTIONS[1:]:
             self.celebration_combo.addItem(label)
-        self.celebration_check.toggled.connect(self._on_celebration_toggled)
-        form.addRow("庆祝特效样式", self.celebration_combo)
+        self.celebration_check.toggled.connect(self._sync_controls)
+        feedback.addRow("庆祝样式", self.celebration_combo)
 
         self.motto_check = QCheckBox("显示个性签名")
-        form.addRow("", self.motto_check)
-
+        self.motto_check.toggled.connect(self._sync_controls)
+        feedback.addRow("", self.motto_check)
         self.motto_edit = QLineEdit()
         self.motto_edit.setPlaceholderText("横幅上显示的一句短话…")
-        form.addRow("短句标语", self.motto_edit)
-
+        feedback.addRow("短句", self.motto_edit)
         self.motto_full_edit = QTextEdit()
-        self.motto_full_edit.setPlaceholderText(
-            "完整寄语（空行分段）。例如：\n\n第一段…\n\n第二段…"
-        )
-        self.motto_full_edit.setMinimumHeight(110)
-        self.motto_full_edit.setMaximumHeight(180)
-        form.addRow("完整寄语", self.motto_full_edit)
-
-        motto_hint = QLabel("短句显示在横幅；完整寄语点 💌 阅读。空一行 = 新段落。")
-        motto_hint.setObjectName("hintLabel")
-        motto_hint.setWordWrap(True)
-        form.addRow("", motto_hint)
-
+        self.motto_full_edit.setPlaceholderText("完整寄语，空一行表示新段落")
+        self.motto_full_edit.setMinimumHeight(100)
+        self.motto_full_edit.setMaximumHeight(160)
+        feedback.addRow("完整寄语", self.motto_full_edit)
         self.motto_icon_combo = QComboBox()
         for icon in MOTTO_ICONS:
             self.motto_icon_combo.addItem(icon)
-        form.addRow("签名图标", self.motto_icon_combo)
+        feedback.addRow("签名图标", self.motto_icon_combo)
 
-        hint = QLabel("提示：API Key 保存在本地用户目录 ~/.desktop_todo/config.json")
-        hint.setObjectName("hintLabel")
-        hint.setWordWrap(True)
-
-        scroll_layout.addLayout(form)
-        scroll_layout.addWidget(hint)
+        privacy = QLabel("API Key 只保存在本机用户目录 ~/.desktop_todo/config.json")
+        privacy.setObjectName("hintLabel")
+        privacy.setWordWrap(True)
+        scroll_layout.addWidget(privacy)
+        scroll_layout.addStretch(1)
         scroll.setWidget(scroll_content)
         layout.addWidget(scroll, 1)
+
+        self.error_label = QLabel()
+        self.error_label.setObjectName("settingsError")
+        self.error_label.setWordWrap(True)
+        self.error_label.hide()
+        layout.addWidget(self.error_label)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
         )
+        buttons.button(QDialogButtonBox.StandardButton.Save).setText("保存")
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("取消")
         buttons.accepted.connect(self._save)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -236,7 +278,6 @@ class SettingsDialog(QDialog):
         style = c.get("celebration_style", "firefly")
         style_map = {"firefly": 0, "firework": 1, "confetti": 2, "both": 1, "off": 0}
         self.celebration_combo.setCurrentIndex(style_map.get(style, 0))
-        self._on_celebration_toggled()
 
         self.waves_check.setChecked(bool(c.get("waves", True)))
         self.motion_check.setChecked(bool(c.get("scene_motion", True)))
@@ -248,58 +289,107 @@ class SettingsDialog(QDialog):
         if icon in MOTTO_ICONS:
             self.motto_icon_combo.setCurrentIndex(MOTTO_ICONS.index(icon))
 
-        blur_color = c.get("blur_color", "#66404040")
+        blur_color = c.get("blur_color", theme.get_palette(self._current_theme_name())["blur_color"])
+        theme_blur = theme.get_palette(self._current_theme_name())["blur_color"]
         matching = next((i for i, (_, color) in enumerate(self.BLUR_PRESETS)
                          if color.lower() == blur_color.lower()), -1)
-        self.blur_combo.setCurrentIndex(max(0, matching))
-        self.blur_custom.setText(blur_color if matching < 0 else "")
-        self.blur_combo.currentIndexChanged.connect(self._select_blur_preset)
-        self.blur_custom.textEdited.connect(self._custom_blur_changed)
+        if blur_color.lower() == theme_blur.lower():
+            self.blur_combo.setCurrentIndex(0)
+            self.blur_custom.clear()
+        elif matching >= 0:
+            self.blur_combo.setCurrentIndex(matching + 1)
+            self.blur_custom.clear()
+        else:
+            self.blur_combo.setCurrentIndex(len(self.BLUR_PRESETS) + 1)
+            self.blur_custom.setText(blur_color)
+        self._loading = False
+        self._sync_controls()
 
     def _select_blur_preset(self, index: int) -> None:
-        if index >= 0:
-            self.blur_custom.setText(self.BLUR_PRESETS[index][1])
+        del index
+        self._sync_controls()
+        if not self._loading:
+            self._clear_error()
 
     def _custom_blur_changed(self, text: str) -> None:
-        if text.strip():
-            self.blur_combo.blockSignals(True)
-            self.blur_combo.setCurrentIndex(-1)
-            self.blur_combo.blockSignals(False)
+        del text
+        self._clear_error()
 
     def _current_theme_name(self) -> str:
-        return self.THEME_OPTIONS[self.theme_combo.currentIndex()][1]
+        index = max(0, self.theme_combo.currentIndex())
+        return self.THEME_OPTIONS[index][1]
 
     def _apply_theme(self) -> None:
         self.setStyleSheet(theme.dialog_qss(theme.get_palette(self._current_theme_name())))
 
     def _on_theme_changed(self) -> None:
         self._apply_theme()
-        # 若磨砂色仍是某主题的默认值，切换主题时自动换成新主题的默认磨砂色
-        current = self.blur_custom.text().strip().lower()
-        theme_defaults = {p["blur_color"].lower() for p in theme.THEMES.values()}
-        if not current or current in theme_defaults:
-            self.blur_custom.setText(theme.get_palette(self._current_theme_name())["blur_color"])
+        self._sync_controls()
 
-    def _on_celebration_toggled(self) -> None:
-        enabled = self.celebration_check.isChecked()
-        self.celebration_combo.setEnabled(enabled)
+    def _toggle_api_key(self, visible: bool) -> None:
+        self.api_key_edit.setEchoMode(
+            QLineEdit.EchoMode.Normal if visible else QLineEdit.EchoMode.Password
+        )
+        self.show_key_btn.setText("隐藏" if visible else "显示")
+
+    def _sync_controls(self) -> None:
+        immersive = self._current_theme_name() in ("forest", "cosmos")
+        if hasattr(self, "waves_check"):
+            self.waves_check.setEnabled(immersive)
+            self.motion_check.setEnabled(immersive)
+        blur_enabled = not immersive
+        if hasattr(self, "blur_combo"):
+            self.blur_combo.setEnabled(blur_enabled)
+            custom_index = len(self.BLUR_PRESETS) + 1
+            self.blur_custom.setEnabled(
+                blur_enabled and self.blur_combo.currentIndex() == custom_index
+            )
+            self.blur_hint.setVisible(immersive)
+        if hasattr(self, "celebration_combo"):
+            self.celebration_combo.setEnabled(self.celebration_check.isChecked())
+        if hasattr(self, "motto_edit"):
+            enabled = self.motto_check.isChecked()
+            self.motto_edit.setEnabled(enabled)
+            self.motto_full_edit.setEnabled(enabled)
+            self.motto_icon_combo.setEnabled(enabled)
+
+    def _clear_error(self) -> None:
+        if hasattr(self, "error_label"):
+            self.error_label.clear()
+            self.error_label.hide()
+
+    def _show_error(self, message: str, widget: QWidget) -> None:
+        self.error_label.setText(message)
+        self.error_label.show()
+        widget.setFocus()
+
+    def _selected_blur_color(self) -> str | None:
+        if self._current_theme_name() in ("forest", "cosmos"):
+            return self._config.get("blur_color", "#66404040")
+        index = self.blur_combo.currentIndex()
+        if index == 0:
+            return theme.get_palette(self._current_theme_name())["blur_color"]
+        if 1 <= index <= len(self.BLUR_PRESETS):
+            return self.BLUR_PRESETS[index - 1][1]
+        custom = self.blur_custom.text().strip()
+        if re.fullmatch(r"#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?", custom):
+            return custom
+        self._show_error("自定义磨砂颜色需要填写 #RRGGBB 或 #AARRGGBB。", self.blur_custom)
+        return None
 
     def _save(self) -> None:
-        edge_values = ["top", "bottom", "left", "right"]
-        custom = self.blur_custom.text().strip()
-        if custom.startswith("#"):
-            blur_color = custom
-        else:
-            blur_color = self.BLUR_PRESETS[self.blur_combo.currentIndex()][1]
+        self._clear_error()
+        api_base = self.api_base_edit.text().strip() or "https://api.deepseek.com"
+        if not api_base.startswith(("http://", "https://")):
+            self._show_error("API 地址需要以 http:// 或 https:// 开头。", self.api_base_edit)
+            return
+        blur_color = self._selected_blur_color()
+        if blur_color is None:
+            return
 
+        edge_values = ["top", "bottom", "left", "right"]
         style_values = ["firefly", "firework", "confetti"]
-        celebration_enabled = self.celebration_check.isChecked()
-        celebration_style = (
-            style_values[max(0, self.celebration_combo.currentIndex())]
-            if celebration_enabled
-            else "off"
-        )
-        blur_color = custom if len(custom) in (7, 9) and custom.startswith("#") else self.BLUR_PRESETS[max(0, self.blur_combo.currentIndex())][1]
+        celebration_style = style_values[max(0, self.celebration_combo.currentIndex())]
 
         self._config = load_config()
         self._config.update(
@@ -310,9 +400,9 @@ class SettingsDialog(QDialog):
                 "compact_mode": self.compact_check.isChecked(),
                 "size_chosen": True,
                 "api_key": self.api_key_edit.text().strip(),
-                "api_base": self.api_base_edit.text().strip() or "https://api.deepseek.com",
+                "api_base": api_base,
                 "model": self.model_edit.text().strip() or "deepseek-chat",
-                "dock_edge": edge_values[self.dock_combo.currentIndex()],
+                "dock_edge": edge_values[max(0, self.dock_combo.currentIndex())],
                 "window_width": self.width_spin.value(),
                 "window_height": self.height_spin.value(),
                 "task_font": self.task_font_spin.value(),
@@ -321,7 +411,7 @@ class SettingsDialog(QDialog):
                 "blur_color": blur_color,
                 "always_on_top": self.always_top_check.isChecked(),
                 "auto_hide": self.auto_hide_check.isChecked(),
-                "celebration_enabled": celebration_enabled,
+                "celebration_enabled": self.celebration_check.isChecked(),
                 "celebration_style": celebration_style,
                 "motto_enabled": self.motto_check.isChecked(),
                 "motto_text": self.motto_edit.text().strip(),
@@ -330,5 +420,6 @@ class SettingsDialog(QDialog):
             }
         )
         save_config(self._config)
-        self.settings_saved.emit(self._config)
+        saved_config = dict(self._config)
         self.accept()
+        self.settings_saved.emit(saved_config)
