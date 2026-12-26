@@ -57,6 +57,7 @@ from app.ui import theme
 from app.ui.archive_dialog import ArchiveDialog
 from app.ui.galaxy_background import GalaxyBackgroundWidget, GalaxyConfig
 from app.ui.firework import celebrate_at
+from app.ui.motion import SkyRibbon, TaskFlourish
 from app.ui.forest import Forest, cosmos_outline, forest_outline
 from app.ui.galaxy_progress import GalaxyOrbitProgress
 from app.ui.glass_panel import GlassPanel, InkFogOverlay
@@ -637,7 +638,9 @@ class EdgeDockWindow(QWidget):
         title = QLabel({"cosmos": "✦ 我的星河", "forest": "林间小屋", "light": "今天想完成什么？"}.get(self.config.get("theme"), "Desktop TODO"))
         title.setObjectName("titleLabel")
         title_bar.addWidget(title)
-        title_bar.addStretch()
+        self.sky_ribbon = SkyRibbon(self.config["theme"], self._palette,
+                                    self.config.get("scene_motion", True), self.panel)
+        title_bar.addWidget(self.sky_ribbon, 1)
 
         if self.config.get("theme") in ("cosmos", "forest"):
             self.stars_label = QLabel("✨ 已完成 0 项" if self.config.get("theme") == "forest" else "✨ 已点亮 0 颗星星")
@@ -1299,7 +1302,7 @@ class EdgeDockWindow(QWidget):
             self.collapse()
 
     def _scene_motion(self, visible):
-        for scene in (self.forest, self.galaxy_bg, self.orbit_progress, self.motto_banner):
+        for scene in (self.forest, self.galaxy_bg, self.orbit_progress, self.motto_banner, self.sky_ribbon):
             if scene:
                 scene.set_animated(visible and self.config.get("scene_motion", True))
 
@@ -1418,7 +1421,7 @@ class EdgeDockWindow(QWidget):
         else:
             self.resize(min(config["window_width"], self._screen_rect().width()),
                         min(config["window_height"], self._screen_rect().height()))
-            for scene in (self.forest, self.galaxy_bg, self.orbit_progress, self.motto_banner):
+            for scene in (self.forest, self.galaxy_bg, self.orbit_progress, self.motto_banner, self.sky_ribbon):
                 if scene and hasattr(scene, "config"):
                     scene.config = self.config
             self._apply_window_mask()
@@ -1632,6 +1635,11 @@ class EdgeDockWindow(QWidget):
         self._reload_tasks_ui()
         self.scroll.verticalScrollBar().setValue(self.scroll.verticalScrollBar().maximum())
         self._set_status("\u4efb\u52a1\u7ec4\u5df2\u521b\u5efa\uff0c\u53ef\u4ee5\u7ee7\u7eed\u6dfb\u52a0\u4efb\u52a1\u3002", 3500)
+        header_index = self._group_header_index(group_id)
+        if header_index >= 0:
+            header = self.task_layout.itemAt(header_index).widget()
+            self.scroll.ensureWidgetVisible(header)
+            self._task_flourish(header)
         if not task_text:
             self._on_group_add_requested(group_id)
 
@@ -1771,9 +1779,21 @@ class EdgeDockWindow(QWidget):
         save_task_data(self.tasks, self.groups)
         self._update_all_group_headers()
         self._update_progress()
+        self.task_layout.activate()
+        self._task_flourish(row)
         QTimer.singleShot(50, self._follow_add_field)
 
+    def _task_flourish(self, widget, completed=False):
+        setting = "celebration_enabled" if completed else "scene_motion"
+        if not widget or not widget.isVisible() or not self._expanded or not self.config.get(setting, True):
+            return
+        viewport = self.scroll.viewport()
+        point = widget.mapTo(viewport, QPoint(22, widget.height() // 2))
+        if viewport.rect().contains(point):
+            TaskFlourish(viewport, point, self._palette["accent"], completed)
+
     def _on_task_toggled(self, row: TaskRow) -> None:
+        self._task_flourish(row, completed=True)
         self._set_task_done(row, True)
         self._schedule_slide_to_bottom(row)
 
@@ -1790,8 +1810,7 @@ class EdgeDockWindow(QWidget):
         save_task_data(self.tasks, self.groups)
         self._update_all_group_headers()
         self._update_progress()
-        if self.forest:
-            self.forest.progress(sum(bool(t.get("done")) for t in self.tasks), len(self.tasks))
+
 
     def _update_progress(self) -> None:
         total = len(self.tasks)
@@ -2294,6 +2313,7 @@ class EdgeDockWindow(QWidget):
         row = next(item for item in self._task_rows() if item.task_id == task["id"])
         self.task_layout.activate()
         self.scroll.ensureVisible(0, max(0, row.y()-42), 0, 40)
+        self._task_flourish(row)
         self.input_edit.setFocus()
 
     def _on_submit(self) -> None:

@@ -336,7 +336,6 @@ class SettingsDialog(QDialog):
         immersive = self._current_theme_name() in ("forest", "cosmos")
         if hasattr(self, "waves_check"):
             self.waves_check.setEnabled(immersive)
-            self.motion_check.setEnabled(immersive)
         blur_enabled = not immersive
         if hasattr(self, "blur_combo"):
             self.blur_combo.setEnabled(blur_enabled)
