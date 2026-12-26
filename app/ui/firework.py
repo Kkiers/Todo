@@ -7,7 +7,7 @@ import random
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from PyQt6.QtCore import QPoint, QPointF, QRect, Qt, QTimer
+from PyQt6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, QTimer
 from PyQt6.QtGui import QColor, QPainter, QRadialGradient
 from PyQt6.QtWidgets import QApplication, QWidget
 
@@ -29,17 +29,15 @@ class Spark:
     color: QColor
 
 
-def _spawn_supernova(origin: QPointF) -> list[Spark]:
+def _spawn_supernova(origin: QPointF, style: str) -> list[Spark]:
     sparks: list[Spark] = []
-    colors = [
-        QColor(255, 220, 100),
-        QColor(255, 240, 180),
-        QColor(255, 255, 255),
-        QColor(200, 220, 255),
-    ]
-    for _ in range(16):
+    colors = ([QColor("#F7A8C8"), QColor("#FFD56A"), QColor("#A3E4D7"), QColor("#A9C7FF")]
+              if style == "confetti" else
+              [QColor(255, 220, 100), QColor(255, 240, 180),
+               QColor(255, 255, 255), QColor(200, 220, 255)])
+    for _ in range(32 if style == "confetti" else 16):
         angle = random.uniform(0, math.tau)
-        speed = random.uniform(1.5, 4.5)
+        speed = random.uniform(1.5, 4.5) if style != "confetti" else random.uniform(1.0, 5.0)
         life = random.uniform(0.35, 0.75)
         sparks.append(
             Spark(
@@ -61,8 +59,9 @@ class SupernovaOverlay(QWidget):
 
     DURATION = 0.8
 
-    def __init__(self, origin: QPoint, palette: dict[str, Any]):
+    def __init__(self, origin: QPoint, palette: dict[str, Any], style: str):
         super().__init__(None)
+        self._style = style
         self._sparks: list[Spark] = []
         self._elapsed = 0.0
         self._core_flash = 1.0
@@ -82,7 +81,7 @@ class SupernovaOverlay(QWidget):
 
         local = QPointF(origin.x() - geom.x(), origin.y() - geom.y())
         self._origin = local
-        self._sparks = _spawn_supernova(local)
+        self._sparks = _spawn_supernova(local, style)
         self._palette = palette
 
         self._timer = QTimer(self)
@@ -101,7 +100,7 @@ class SupernovaOverlay(QWidget):
             if s.life <= 0:
                 continue
             s.vx *= 0.94
-            s.vy = s.vy * 0.94 + 0.06
+            s.vy = s.vy * 0.94 + (0.13 if self._style == "confetti" else 0.06)
             s.x += s.vx
             s.y += s.vy
             alive.append(s)
@@ -135,7 +134,14 @@ class SupernovaOverlay(QWidget):
             c.setAlpha(alpha)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(c)
-            painter.drawEllipse(QPointF(s.x, s.y), s.size, s.size)
+            if self._style == "confetti":
+                painter.save()
+                painter.translate(s.x, s.y)
+                painter.rotate((s.x * 7 + s.y * 3) % 90)
+                painter.drawRoundedRect(QRectF(-s.size*1.2, -s.size*.55, s.size*2.4, s.size*1.1), 1, 1)
+                painter.restore()
+            else:
+                painter.drawEllipse(QPointF(s.x, s.y), s.size, s.size)
 
         painter.end()
 
@@ -154,6 +160,8 @@ def celebrate_at(
 
     if on_flash:
         on_flash()
+    if style == "firefly" and theme_name == "forest":
+        return
 
     _active_overlays[:] = [o for o in _active_overlays if o.isVisible()]
     if len(_active_overlays) >= MAX_ACTIVE_OVERLAYS:
@@ -162,5 +170,5 @@ def celebrate_at(
         oldest.deleteLater()
 
     palette = theme.get_palette(theme_name)
-    overlay = SupernovaOverlay(global_pos, palette)
+    overlay = SupernovaOverlay(global_pos, palette, style)
     _active_overlays.append(overlay)

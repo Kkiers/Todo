@@ -108,6 +108,21 @@ class MottoBanner(QFrame):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip("双击编辑讯息 · 💌 阅读完整寄语")
 
+    def set_animated(self, enabled: bool) -> None:
+        if enabled and self.isVisible():
+            self._timer.start(50)
+        else:
+            self._timer.stop()
+
+    def hideEvent(self, event) -> None:
+        self._timer.stop()
+        super().hideEvent(event)
+
+    def showEvent(self, event) -> None:
+        if self.parent() and hasattr(self.parent(), "config") and self.parent().config.get("scene_motion", True):
+            self._timer.start(50)
+        super().showEvent(event)
+
     def _animate(self) -> None:
         self._phase = (time.time() * 0.15) % math.tau
         self.update()

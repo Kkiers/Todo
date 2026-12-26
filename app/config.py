@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 import re
 from copy import deepcopy
 from pathlib import Path
@@ -15,18 +17,21 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "api_key": "",
     "api_base": "https://api.deepseek.com",
     "model": "deepseek-chat",
-    "theme": "cosmos",
+    "theme": "forest",
+    "waves": True,
+    "scene_motion": True,
+    "task_font": 15,
     "dock_edge": "right",
-    "window_width": 420,
-    "window_height": 640,
+    "window_width": 460,
+    "window_height": 740,
     "peek_size": 14,
     "opacity": 0.92,
     "blur_color": "#66404040",
     "always_on_top": True,
     "auto_hide": True,
     "celebration_enabled": True,
-    "celebration_style": "both",
-    "motto_enabled": True,
+    "celebration_style": "firefly",
+    "motto_enabled": False,
     "motto_text": "咱们先拿出一样作业开始写好不好~✦",
     "motto_full": "",
     "motto_icon": "✨",
@@ -49,8 +54,10 @@ def load_config() -> dict[str, Any]:
         data = json.load(f)
     merged = deepcopy(DEFAULT_CONFIG)
     merged.update(data)
+    if merged.get("theme") == "forest" and merged.get("celebration_style") == "both":
+        merged["celebration_style"] = "firefly"
     # 把旧版默认尺寸升级到更适合显示任务的大小，保留用户改过的窗口尺寸。
-    if data.get("window_width") == 340 and data.get("window_height") == 520:
+    if (data.get("window_width"), data.get("window_height")) == (340, 520) and not data.get("size_chosen"):
         merged["window_width"] = DEFAULT_CONFIG["window_width"]
         merged["window_height"] = DEFAULT_CONFIG["window_height"]
         save_config(merged)
@@ -78,5 +85,13 @@ def normalize_motto(config: dict[str, Any]) -> dict[str, Any]:
 
 def save_config(config: dict[str, Any]) -> None:
     ensure_config_dir()
-    with CONFIG_FILE.open("w", encoding="utf-8") as f:
-        json.dump(config, f, ensure_ascii=False, indent=2)
+    with tempfile.NamedTemporaryFile(
+        "w", dir=CONFIG_DIR, suffix=".json", encoding="utf-8", delete=False
+    ) as f:
+        try:
+            json.dump(config, f, ensure_ascii=False, indent=2)
+            f.close()
+            os.replace(f.name, CONFIG_FILE)
+        finally:
+            f.close()
+            Path(f.name).unlink(missing_ok=True)

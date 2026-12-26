@@ -4,6 +4,7 @@ import sys
 
 from PyQt6.QtCore import QAbstractNativeEventFilter, QObject
 from PyQt6.QtWidgets import QApplication
+from PyQt6.QtGui import QFont
 
 from app.ui.main_window import EdgeDockWindow
 from app.utils.hotkey import GlobalHotkey
@@ -23,6 +24,7 @@ class HotkeyFilter(QAbstractNativeEventFilter):
 def main() -> None:
     app = QApplication(sys.argv)
     app.setApplicationName("Desktop TODO")
+    app.setFont(QFont("Microsoft YaHei UI", 10))
     app.setQuitOnLastWindowClosed(False)
 
     window = EdgeDockWindow()

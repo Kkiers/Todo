@@ -134,7 +134,18 @@ THEMES: dict[str, dict[str, Any]] = {
     },
 }
 
-DEFAULT_THEME = "cosmos"
+THEMES["light"].update(text="#202A37", text_muted="#596878", accent="#2564CC",
+                       task_area_bg="#FFFFFF", panel_bg="rgba(243,245,248,{alpha})")
+THEMES["dark"].update(task_area_bg="#25282E", text_muted="#AFB7C5")
+THEMES["forest"] = dict(
+    THEMES["dark"], forest=True, text="#EDFFF2", text_muted="#B2D3CC",
+    text_faint="#A4C6C1", accent="#92EBCB", accent_text="#102C36",
+    accent_hover="#BFFFF0", panel_bg="rgba(16,44,54,{alpha})",
+    field_bg="rgba(22,61,68,0.96)", task_area_bg="rgba(10,40,47,0.88)", motto_bg="#165258",
+    motto_letter_bg="#102C36", card_bg="rgba(22,61,68,0.78)", card_hover="rgba(27,70,73,0.92)",
+    star_gold="#FFDF93", check_border="#7BAAA3", danger="#FFAC9B",
+)
+DEFAULT_THEME = "forest"
 
 
 def is_cosmos_theme(name: str | None) -> bool:
@@ -154,7 +165,7 @@ def get_palette(name: str | None) -> dict[str, Any]:
 
 def panel_bg(p: dict[str, Any], opacity: float) -> str:
     """根据不透明度生成面板背景色（opacity 0.5–1.0 → alpha 0–255）。"""
-    alpha = max(0, min(255, int(opacity * 235)))
+    alpha = max(0, min(255, int(opacity * 255)))
     return p["panel_bg"].format(alpha=alpha)
 
 
@@ -254,6 +265,8 @@ def panel_qss(p: dict[str, Any], opacity: float) -> str:
     QLabel#taskTitleLabel {{
         background: transparent;
     }}
+    QWidget#forestScene {{ background: transparent; }}
+    QWidget#taskViewport {{ border: none; }}
     QLineEdit {{
         background: {p['field_bg']};
         border: 1px solid {p['field_border']};
@@ -263,8 +276,11 @@ def panel_qss(p: dict[str, Any], opacity: float) -> str:
         font-size: 13px;
         selection-background-color: {p['accent']};
     }}
-    QLineEdit:focus {{
+    QLineEdit:focus, QTextEdit:focus {{
         border: 1px solid {p['accent']};
+    }}
+    QWidget:focus, QPushButton:focus, QCheckBox:focus, QLineEdit:focus {{
+        outline: 1px solid {p['accent']};
     }}
     QPushButton {{
         background: {p['btn_bg']};
@@ -307,6 +323,7 @@ def panel_qss(p: dict[str, Any], opacity: float) -> str:
         background: {p['icon_hover']};
         color: {p['text']};
     }}
+    QLabel#taskTitleLabel {{ font-family: "Microsoft YaHei UI"; font-size: 15px; }}
     QProgressBar {{
         background: {p['track']};
         border: none;
@@ -516,7 +533,7 @@ def task_group_qss(p: dict[str, Any]) -> str:
     }}
     QLabel#taskGroupTitle {{
         color: {p['text']};
-        font-size: 12px;
+        font-size: 14px;
         font-weight: 600;
         background: transparent;
     }}
@@ -635,7 +652,7 @@ def card_qss(p: dict[str, Any]) -> str:
     """
 
 
-def task_label_qss(p: dict[str, Any], done: bool) -> str:
+def task_label_qss(p: dict[str, Any], done: bool, size: int = 15) -> str:
     """任务标题颜色：未完成强制纯白，完成态金色（!important 压过全局 QLabel）。"""
     if done:
         color = p.get("star_gold", "#FFD666") if is_cosmos(p) else p.get("text_faint", p["text"])
@@ -644,8 +661,8 @@ def task_label_qss(p: dict[str, Any], done: bool) -> str:
         color = "#FFFFFF" if is_cosmos(p) else p["text"]
         weight = "600" if is_cosmos(p) else "normal"
     return (
-        f"color: {color} !important; "
-        f"font-size: 13px; "
+        f"color: {color}; "
+        f"font-size: {int(size)}px; "
         f"font-weight: {weight}; "
         f"background-color: transparent;"
     )
@@ -665,9 +682,9 @@ def group_header_controls_qss(p: dict[str, Any]) -> dict[str, str]:
             f"QPushButton:hover {{ color: {p['accent']}; background: {p['icon_hover']}; }}"
         ),
         "add_field": (
-            f"background: {p['field_bg']}; border: 1px solid {p['accent']};"
-            f" border-radius: 8px; padding: 6px 10px; color: {p['text']}; font-size: 12px;"
-            f" margin: 2px 0;"
+            f"QTextEdit#groupAddField {{ background: {p['field_bg']}; border: 1px solid {p['accent']};"
+            f" border-radius: 10px; padding: 8px 10px; color: {p['text']}; font-size: 14px; margin: 2px 0; }}"
+            f"QTextEdit#groupAddField:focus {{ border: 1px solid {p['accent_hover']}; }}"
         ),
     }
 

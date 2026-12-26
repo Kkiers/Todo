@@ -24,6 +24,20 @@ class GalaxyOrbitProgress(QWidget):
         self._timer.timeout.connect(self._animate)
         self._timer.start(50)
 
+    def set_animated(self, enabled: bool) -> None:
+        if enabled and self.isVisible():
+            self._timer.start(50)
+        else:
+            self._timer.stop()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+
+    def hideEvent(self, event) -> None:
+        if not self._all_done:
+            self._timer.stop()
+        super().hideEvent(event)
+
     def set_progress(self, done: int, total: int) -> None:
         self._done = max(0, done)
         self._total = max(0, total)

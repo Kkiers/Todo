@@ -30,7 +30,7 @@ class TaskGroupDialog(QDialog):
         heading = QLabel("创建任务组")
         heading.setStyleSheet(f"color: {palette['text']}; font-size: 17px; font-weight: 600;")
         layout.addWidget(heading)
-        hint = QLabel("不用 AI。写下任务组名称和第一条任务，之后可继续添加任务。")
+        hint = QLabel("不用 AI。可以先创建空组，再随时添加任务。先做一小步也很好。")
         hint.setWordWrap(True)
         hint.setStyleSheet(f"color: {palette['text_muted']}; font-size: 12px;")
         layout.addWidget(hint)
@@ -38,11 +38,15 @@ class TaskGroupDialog(QDialog):
         layout.addWidget(QLabel("任务组名称"))
         self.title_edit = QLineEdit()
         self.title_edit.setPlaceholderText("例如：准备周末旅行")
+        self.title_edit.setMaxLength(60)
         layout.addWidget(self.title_edit)
+        title_hint = QLabel("用一个短名字，之后更容易找到这组任务。")
+        title_hint.setStyleSheet(f"color: {palette['text_muted']}; font-size: 11px;")
+        layout.addWidget(title_hint)
 
         layout.addWidget(QLabel("第一条任务"))
         self.task_edit = QTextEdit()
-        self.task_edit.setPlaceholderText("可以写长一点，内容会完整保存在任务卡里")
+        self.task_edit.setPlaceholderText("可选。写下第一条任务，长内容会自动换行")
         self.task_edit.setMinimumHeight(120)
         layout.addWidget(self.task_edit, 1)
 
@@ -76,11 +80,6 @@ class TaskGroupDialog(QDialog):
             self.error_label.setText("请先填写任务组名称。")
             self.error_label.show()
             self.title_edit.setFocus()
-            return
-        if not task:
-            self.error_label.setText("请填写第一条任务，这样新组会立即显示在列表中。")
-            self.error_label.show()
-            self.task_edit.setFocus()
             return
         self.error_label.hide()
         self.group_title = title

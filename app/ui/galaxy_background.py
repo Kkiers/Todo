@@ -114,6 +114,23 @@ class GalaxyBackgroundWidget(QWidget):
 
     # ── 公开 API ──────────────────────────────────────────────────────────────
 
+    def set_animated(self, enabled: bool) -> None:
+        if enabled and self.isVisible():
+            if not self._timer.isActive():
+                self._timer.start(TICK_MS)
+        else:
+            self._timer.stop()
+
+    def showEvent(self, event) -> None:
+        parent = self.parent()
+        if parent and getattr(parent, "config", {}).get("scene_motion", True):
+            self._timer.start(TICK_MS)
+        super().showEvent(event)
+
+    def hideEvent(self, event) -> None:
+        self._timer.stop()
+        super().hideEvent(event)
+
     def set_mouse_local(self, pos: QPointF) -> None:
         self._mouse = pos
 

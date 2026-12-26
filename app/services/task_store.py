@@ -138,6 +138,7 @@ def apply_ai_grouping(
     if scope_group_ids is None:
         scope_group_ids = {g["id"] for g in groups}
 
+    scope_group_ids = scope_group_ids.intersection(task["group_id"] for task in tasks)
     kept_groups = [g for g in groups if g["id"] not in scope_group_ids]
     scoped_tasks = [t for t in tasks if t.get("group_id") in scope_group_ids]
     other_tasks = [t for t in tasks if t.get("group_id") not in scope_group_ids]

@@ -19,7 +19,7 @@ from PyQt6.QtCore import (
     QEvent,
     pyqtSignal,
 )
-from PyQt6.QtGui import QColor, QFont, QIcon, QMouseEvent, QPainter, QPixmap, QRadialGradient
+from PyQt6.QtGui import QColor, QFont, QIcon, QMouseEvent, QPainter, QPixmap, QRadialGradient, QRegion
 from PyQt6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -32,7 +32,9 @@ from PyQt6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSystemTrayIcon,
+    QTextEdit,
     QVBoxLayout,
     QWidget,
 )
@@ -55,6 +57,7 @@ from app.ui import theme
 from app.ui.archive_dialog import ArchiveDialog
 from app.ui.galaxy_background import GalaxyBackgroundWidget, GalaxyConfig
 from app.ui.firework import celebrate_at
+from app.ui.forest import Forest, outline
 from app.ui.galaxy_progress import GalaxyOrbitProgress
 from app.ui.glass_panel import GlassPanel, InkFogOverlay
 from app.ui.motto_banner import MottoBanner
@@ -64,7 +67,7 @@ from app.ui.settings_dialog import SettingsDialog
 from app.ui.star_ring import StarRingOverlay
 from app.ui.task_group import TaskGroupHeader
 from app.ui.task_group_dialog import TaskGroupDialog
-from app.ui.task_title_label import TaskTitleLabel
+from app.ui.task_title_label import TaskTitleLabel, WrappedLabel
 from app.utils.windows_blur import apply_acrylic, clear_acrylic
 
 
@@ -267,8 +270,10 @@ class TaskRow(QWidget):
         self._editing = False
         self._click_timer = QTimer(self)
         self._click_timer.setSingleShot(True)
-        self._click_timer.setInterval(250)
+        self._click_timer.setInterval(QApplication.doubleClickInterval())
         self._click_timer.timeout.connect(self._toggle_done)
+        self._done_callback = None
+        self._done_dismiss = None
         self.setObjectName("taskCard")
 
         layout = QHBoxLayout(self)
@@ -293,21 +298,29 @@ class TaskRow(QWidget):
             self.title_label = TaskTitleLabel(task["title"])
             tip = f"{task['title']}\n单击点亮星球 · 双击编辑"
         else:
-            self.title_label = QLabel(task["title"])
+            self.title_label = WrappedLabel(task["title"])
             self.title_label.setWordWrap(True)
+            self.title_label.setMinimumHeight(26)
+
             tip = f"{task['title']}\n单击勾选 · 双击编辑"
 
+        title_font = self.title_label.font()
+        title_font.setPointSize(int(config.get("task_font", 15)))
+        self.title_label.setFont(title_font)
         self.title_label.setCursor(Qt.CursorShape.PointingHandCursor)
         self.title_label.setToolTip(tip)
         self.title_label.mousePressEvent = self._label_clicked  # type: ignore[method-assign]
         self.title_label.mouseDoubleClickEvent = self._label_double_clicked  # type: ignore[method-assign]
         layout.addWidget(self.title_label, 1)
 
-        self.edit_field = QLineEdit(task["title"])
+        self.edit_field = QTextEdit()
         self.edit_field.setObjectName("editField")
+        self.edit_field.setPlainText(task["title"])
+        self.edit_field.setMinimumHeight(72)
+        self.edit_field.setMaximumHeight(150)
+        self.edit_field.installEventFilter(self)
+        self.edit_field.setToolTip("多行任务可完整编辑。Ctrl+Enter 保存，Esc 放弃本次修改。")
         self.edit_field.hide()
-        self.edit_field.returnPressed.connect(self._commit_edit)
-        self.edit_field.editingFinished.connect(self._commit_edit)
         layout.addWidget(self.edit_field, 1)
 
         self.remove_btn = QPushButton("×")
@@ -359,7 +372,7 @@ class TaskRow(QWidget):
         self._editing = True
         if self._cosmos_mode and self.planet:
             self.planet.set_active(True)
-        self.edit_field.setText(self.title_label.text())
+        self.edit_field.setPlainText(self.title_label.text())
         self.title_label.hide()
         self.edit_field.show()
         self.edit_field.setFocus()
@@ -371,15 +384,36 @@ class TaskRow(QWidget):
         self._editing = False
         if self._cosmos_mode and self.planet:
             self.planet.set_active(False)
-        new_text = self.edit_field.text().strip()
+        new_text = self.edit_field.toPlainText().strip()
         self.edit_field.hide()
         self.title_label.show()
         if new_text and new_text != self.title_label.text():
             self.title_label.setText(new_text)
+            self.edit_field.setPlainText(new_text)
             self.title_label.setToolTip(f"{new_text}\n双击编辑")
             self.edit_field.setToolTip(new_text)
             self._apply_style()
             self.changed.emit()
+
+    def eventFilter(self, watched, event) -> bool:
+        if watched is self.edit_field:
+            if event.type() == QEvent.Type.KeyPress:
+                if event.key() == Qt.Key.Key_Escape:
+                    self._editing = False
+                    self.edit_field.setPlainText(self.title_label.text())
+                    self.edit_field.hide()
+                    self.title_label.show()
+                    return True
+                if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+                    self._commit_edit()
+                    return True
+            if event.type() == QEvent.Type.FocusOut:
+                QTimer.singleShot(0, self._commit_after_focus_change)
+        return super().eventFilter(watched, event)
+
+    def _commit_after_focus_change(self) -> None:
+        if self._editing and QApplication.focusWidget() is not self.edit_field:
+            self._commit_edit()
 
     def keyPressEvent(self, event) -> None:
         if self._editing and event.key() == Qt.Key.Key_Escape:
@@ -387,6 +421,7 @@ class TaskRow(QWidget):
             self._editing = False
             if self._cosmos_mode and self.planet:
                 self.planet.set_active(False)
+            self.edit_field.setText(self.title_label.text())
             self.edit_field.hide()
             self.title_label.show()
             return
@@ -395,20 +430,22 @@ class TaskRow(QWidget):
     def _apply_style(self) -> None:
         done = self._is_done()
         if self._cosmos_mode:
+            self.title_label.setStyleSheet(
+                f"background: transparent; border: none; padding: 0; font-size: {int(self._config.get('task_font',15))}px;")
             self.title_label.set_task_state(done, self._palette)
         else:
             font = self.title_label.font()
             font.setStrikeOut(done)
             self.title_label.setFont(font)
-            self.title_label.setStyleSheet(theme.task_label_qss(self._palette, done))
+            self.title_label.setStyleSheet(theme.task_label_qss(self._palette, done, self._config.get("task_font", 15)))
 
     def _on_checkbox_toggle(self) -> None:
-        self._handle_toggle(self._is_done())
+        self._handle_toggle(self._is_done(), completed=self._done_callback, dismissed=self._done_dismiss)
 
     def _on_toggle(self, checked: bool) -> None:
-        self._handle_toggle(checked)
+        self._handle_toggle(checked, completed=self._done_callback, dismissed=self._done_dismiss)
 
-    def _handle_toggle(self, done: bool) -> None:
+    def _handle_toggle(self, done: bool, *, completed=None, dismissed=None) -> None:
         newly_done = done and not self._was_done
         newly_undone = not done and self._was_done
         if newly_done:
@@ -427,15 +464,20 @@ class TaskRow(QWidget):
                     global_pos,
                     enabled=self._config.get("celebration_enabled", True),
                     style=self._config.get("celebration_style", "both"),
-                    theme_name=self._config.get("theme", "cosmos"),
+                    theme_name=self._config.get("theme", "forest"),
                 )
         self._was_done = done
         self._apply_style()
-        self.changed.emit()
         if newly_done:
-            self.completed.emit()
+            if completed:
+                completed(self)
+            else:
+                self.completed.emit()
         elif newly_undone:
-            self.uncompleted.emit()
+            if dismissed:
+                dismissed(self)
+            else:
+                self.uncompleted.emit()
 
     @property
     def done(self) -> bool:
@@ -459,6 +501,7 @@ class EdgeDockWindow(QWidget):
         self.archived_tasks = load_archived_tasks()
         self._pending_group_title = ""
         self._expanded = True
+        self._manual_hidden = False
         self._drag_pos = None
         self._resizing = False
         self._resize_start = None
@@ -469,8 +512,14 @@ class EdgeDockWindow(QWidget):
         self._collapsed_groups: set[str] = set(
             self.config.get("collapsed_groups", [])
         )
-        self._active_add_field: QLineEdit | None = None
+        self._active_add_field: QTextEdit | None = None
         self._active_add_group_id: str = ""
+        self._status_timer = QTimer(self)
+        self._status_timer.setSingleShot(True)
+        self._status_timer.timeout.connect(self._clear_status)
+        self._resize_write_timer = QTimer(self)
+        self._resize_write_timer.setSingleShot(True)
+        self._resize_write_timer.timeout.connect(self._save_window_size)
         self._anim: QPropertyAnimation | None = None
         self._slide_anim: QPropertyAnimation | None = None
         self._sliding_row: TaskRow | None = None
@@ -492,9 +541,10 @@ class EdgeDockWindow(QWidget):
 
         self._hide_timer = QTimer(self)
         self._hide_timer.setSingleShot(True)
-        self._hide_timer.timeout.connect(self.collapse)
+        self._hide_timer.timeout.connect(self._auto_collapse)
 
         self._setup_window()
+        self.forest = None
         self._build_ui()
         self._setup_tray()
         self._reload_tasks_ui()
@@ -502,9 +552,9 @@ class EdgeDockWindow(QWidget):
         self._show_hint()
         if self.galaxy_bg:
             self.galaxy_bg.setGeometry(self.rect())
+            self.galaxy_bg.set_animated(bool(self.config.get("scene_motion", True)))
             self._stack_galaxy_background()
         QTimer.singleShot(200, self._apply_blur)
-        QTimer.singleShot(900, self._maybe_auto_regroup_legacy)
 
     def _is_cosmos_ui(self) -> bool:
         return theme.is_cosmos_theme(self.config.get("theme"))
@@ -514,29 +564,29 @@ class EdgeDockWindow(QWidget):
         if self.config.get("always_on_top", True):
             flags |= Qt.WindowType.WindowStaysOnTopHint
         self.setWindowFlags(flags)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, self.config.get("theme") in ("forest", "cosmos"))
         self.setMouseTracking(True)
-        self.setMinimumSize(260, 300)
+        self.setMinimumSize(400, 520)
 
     def _build_ui(self) -> None:
         cosmos = self._is_cosmos_ui()
         self._ui_cosmos = cosmos
 
-        if cosmos:
-            self.galaxy_bg = GalaxyBackgroundWidget(self, GalaxyConfig(particle_density=3.5))
-            self.ink_fog_overlay = InkFogOverlay(self)
-        else:
-            self.galaxy_bg = None
-            self.ink_fog_overlay = None
+        self.galaxy_bg = GalaxyBackgroundWidget(self, GalaxyConfig(particle_density=3.5)) if cosmos else None
+        self.ink_fog_overlay = InkFogOverlay(self) if cosmos else None
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(18 if cosmos else 10, 16 if cosmos else 8, 18 if cosmos else 10, 16 if cosmos else 10)
-
-        if cosmos:
-            self.panel = GlassPanel()
+        shaped = cosmos or self.config.get("theme") == "forest"
+        if shaped and self.config.get("waves", True):
+            root.setContentsMargins(26, 10, 26, 24)
         else:
-            self.panel = QFrame()
-            self.panel.setObjectName("panel")
+            root.setContentsMargins(6, 6, 6, 6)
+        root.setSpacing(0)
+
+        self.panel = GlassPanel() if cosmos else QFrame()
+        self.panel.setObjectName("panel")
+        if self.config.get("theme") == "forest":
+            self.panel.setStyleSheet("background: transparent; border: none;")
 
         panel_layout = QVBoxLayout(self.panel)
         panel_layout.setContentsMargins(
@@ -549,13 +599,13 @@ class EdgeDockWindow(QWidget):
 
         title_bar = QHBoxLayout()
         title_bar.setSpacing(6 if cosmos else 4)
-        title = QLabel("✦ 我的星河" if cosmos else "Desktop TODO")
+        title = QLabel({"cosmos": "✦ 我的星河", "forest": "林间小屋", "light": "今天想完成什么？"}.get(self.config.get("theme"), "Desktop TODO"))
         title.setObjectName("titleLabel")
         title_bar.addWidget(title)
         title_bar.addStretch()
 
-        if cosmos:
-            self.stars_label = QLabel("✨ 已点亮 0 颗星星")
+        if self.config.get("theme") in ("cosmos", "forest"):
+            self.stars_label = QLabel("✨ 已完成 0 项" if self.config.get("theme") == "forest" else "✨ 已点亮 0 颗星星")
             self.stars_label.setObjectName("starsLabel")
             title_bar.addWidget(self.stars_label)
             title_bar.addSpacing(4)
@@ -570,14 +620,6 @@ class EdgeDockWindow(QWidget):
         pin_btn.clicked.connect(self._toggle_auto_hide)
         title_bar.addWidget(pin_btn)
 
-        self.archive_btn = QPushButton("🗂")
-        self.archive_btn.setObjectName("iconBtn")
-        self.archive_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.archive_btn.setFixedSize(28, 28)
-        self.archive_btn.clicked.connect(self._open_archive)
-        title_bar.addWidget(self.archive_btn)
-        self._update_archive_btn()
-
         settings_btn = QPushButton("⚙")
         settings_btn.setObjectName("iconBtn")
         settings_btn.setToolTip("设置")
@@ -588,18 +630,25 @@ class EdgeDockWindow(QWidget):
 
         close_btn = QPushButton("×")
         close_btn.setObjectName("iconBtn")
-        close_btn.setFixedSize(28, 28)
+        close_btn.setFixedSize(48, 28)
         close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        close_btn.setToolTip("隐藏到边缘（不会退出，托盘或 Ctrl+Alt+T 可唤起）")
-        close_btn.clicked.connect(self.collapse)
+        close_btn.setText("隐藏")
+        close_btn.setToolTip("隐藏到屏幕边缘（固定显示时也可用）")
+        close_btn.clicked.connect(self._hide_window)
         title_bar.addWidget(close_btn)
         panel_layout.addLayout(title_bar)
+        if self.config.get("theme") == "forest":
+            panel_layout.addSpacing(104)
 
         self.motto_banner = MottoBanner()
         self.motto_banner.changed.connect(self._on_motto_changed)
         self.motto_banner.letter_requested.connect(self._show_motto_letter)
         panel_layout.addWidget(self.motto_banner)
-
+        self.forest = Forest(self, self.config) if self.config.get("theme") == "forest" else None
+        if self.forest:
+            self.forest.setObjectName("forestScene")
+            self.forest.setGeometry(self.rect())
+            self.forest.lower()
         self.motto_letter = MottoLetterPopup(self)
 
         progress_row = QHBoxLayout()
@@ -624,72 +673,92 @@ class EdgeDockWindow(QWidget):
         self.status_label.setObjectName("statusLabel")
         self.status_label.setWordWrap(True)
         panel_layout.addWidget(self.status_label)
+        self.status_label.hide()
 
         self.scroll = QScrollArea()
         self.scroll.setObjectName("taskScroll")
         self.scroll.setWidgetResizable(True)
+        self.scroll.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, self.config.get("theme") == "forest")
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.scroll.viewport().setObjectName("taskViewport")
-        self.scroll.viewport().setAutoFillBackground(not cosmos)
+        self.scroll.viewport().setAutoFillBackground(not cosmos and self.config.get("theme") != "forest")
+        if self.config.get("theme") == "forest":
+            self.scroll.setStyleSheet("background: transparent; border: none;")
+            self.scroll.viewport().setStyleSheet("background: transparent; border: none;")
+            self.scroll.viewport().setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+            self.scroll.viewport().setAutoFillBackground(False)
         self.task_container = QWidget()
         self.task_container.setObjectName("taskContainer")
+        if self.config.get("theme") == "forest":
+            self.task_container.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+            self.task_container.setStyleSheet("background: transparent;")
         self.task_layout = QVBoxLayout(self.task_container)
         self.task_layout.setContentsMargins(0, 0, 4, 0)
         self.task_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.task_layout.setSpacing(6)
         self.scroll.setWidget(self.task_container)
         panel_layout.addWidget(self.scroll, 1)
+        if self.forest:
+            self.forest.lower()
 
         input_row = QHBoxLayout()
         input_row.setSpacing(8)
-        self.input_edit = QLineEdit()
+        self.input_edit = QTextEdit()
+        self.input_edit.setAcceptRichText(False)
+        self.input_edit.setTabChangesFocus(True)
+        self.input_edit.setObjectName("groupAddField")
+        self.input_edit.setStyleSheet(theme.group_header_controls_qss(theme.get_palette(self.config["theme"]))["add_field"])
+        self.input_edit.setFixedHeight(48)
+        self.input_edit.setPlaceholderText("随手记一件事…  Ctrl+Enter 添加")
+        self.input_edit.installEventFilter(self)
+        self.input_edit.document().documentLayout().documentSizeChanged.connect(
+            lambda size: self.input_edit.setFixedHeight(max(48, min(116, int(size.height())+22))))
         if cosmos:
-            self.input_edit.setPlaceholderText("向宇宙许下一个计划…")
-        else:
-            self.input_edit.setPlaceholderText("描述你要做的事，回车自动分解任务…")
-        self.input_edit.returnPressed.connect(self._on_submit)
-        if cosmos:
-            self.input_edit.textChanged.connect(self._on_input_changed)
+            self.input_edit.textChanged.connect(lambda: self._on_input_changed(self.input_edit.toPlainText()))
         input_row.addWidget(self.input_edit, 1)
 
-        self.send_btn = QPushButton("✨ 生成星图" if cosmos else "分解")
-        self.send_btn.setObjectName("primaryBtn")
+        self.quick_btn = QPushButton("添加")
+        self.quick_btn.setObjectName("primaryBtn")
+        self.quick_btn.clicked.connect(self._quick_add)
+        input_row.addWidget(self.quick_btn)
+        self.send_btn = QPushButton("AI 拆分")
+        self.send_btn.setObjectName("iconBtn")
         self.send_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.send_btn.clicked.connect(self._on_submit)
-        input_row.addWidget(self.send_btn)
+
         panel_layout.addLayout(input_row)
 
-        clear_row = QHBoxLayout()
-        clear_row.setSpacing(8)
+        action_row = QHBoxLayout()
+        action_row.setSpacing(8)
         self.create_group_btn = QPushButton("新建任务组")
+        self.create_group_btn.setObjectName("primaryBtn")
         self.create_group_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.create_group_btn.setToolTip("直接创建任务组和第一条任务，不调用 AI")
         self.create_group_btn.clicked.connect(self._create_task_group)
-        clear_row.addWidget(self.create_group_btn)
-        if cosmos:
-            self.regroup_btn = QPushButton("智能分组")
-            self.regroup_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            self.regroup_btn.setToolTip("用 AI 整理星系")
-            self.regroup_btn.clicked.connect(self._on_regroup_clicked)
-            clear_row.addWidget(self.regroup_btn)
-            clear_done_btn = QPushButton("清除已点亮")
-            clear_all_btn = QPushButton("清空星图")
-        else:
-            self.regroup_btn = QPushButton("智能分组")
-            self.regroup_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            self.regroup_btn.setToolTip("用 AI 整理任务分组")
-            self.regroup_btn.clicked.connect(self._on_regroup_clicked)
-            clear_row.addWidget(self.regroup_btn)
-            clear_done_btn = QPushButton("清除已完成")
-            clear_all_btn = QPushButton("清空全部")
-        clear_done_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        clear_done_btn.clicked.connect(self._clear_done)
-        clear_all_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        clear_all_btn.clicked.connect(self._clear_all)
-        clear_row.addWidget(clear_done_btn)
-        clear_row.addWidget(clear_all_btn)
-        panel_layout.addLayout(clear_row)
+        action_row.addWidget(self.create_group_btn)
+        self.more_btn = QPushButton("更多操作")
+        self.more_btn.setObjectName("iconBtn")
+        self.more_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.more_menu = QMenu(self)
+        self.regroup_action = self.more_menu.addAction("用 AI 整理任务组")
+        self.regroup_action.triggered.connect(self._on_regroup_clicked)
+        self.clear_done_action = self.more_menu.addAction("归档已完成任务")
+        self.clear_done_action.triggered.connect(self._clear_done)
+        self.clear_all_action = self.more_menu.addAction("归档全部任务")
+        self.clear_all_action.triggered.connect(self._clear_all)
+        self.more_btn.setMenu(self.more_menu)
+        action_row.addWidget(self.more_btn)
+        self.archive_btn = QPushButton("归档")
+        self.archive_btn.setObjectName("iconBtn")
+        self.archive_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.archive_btn.clicked.connect(self._open_archive)
+        action_row.addWidget(self.archive_btn)
+        action_row.addStretch(1)
+        action_row.addWidget(self.send_btn)
+        panel_layout.addLayout(action_row)
+
+        self.regroup_btn = self.regroup_action
+        self._update_archive_btn()
 
         root.addWidget(self.panel)
 
@@ -703,6 +772,10 @@ class EdgeDockWindow(QWidget):
             self._stack_galaxy_background()
 
         self._apply_stylesheet()
+        if self.forest:
+            self.forest.lower()
+            self.scroll.raise_()
+        self._apply_compact_mode(self.config.get("compact_mode", False))
 
     def _destroy_ui(self) -> None:
         """切换星河/经典主题时拆除旧界面（面板类型不同，不能只换 QSS）。"""
@@ -714,6 +787,10 @@ class EdgeDockWindow(QWidget):
         if self.ink_fog_overlay:
             self.ink_fog_overlay.deleteLater()
             self.ink_fog_overlay = None
+        if self.forest:
+            self.forest.hide()
+            self.forest.deleteLater()
+            self.forest = None
         if self.star_ring:
             self.star_ring.deleteLater()
             self.star_ring = None
@@ -726,6 +803,7 @@ class EdgeDockWindow(QWidget):
                 item = layout.takeAt(0)
                 widget = item.widget()
                 if widget is not None:
+                    widget.hide()
                     widget.deleteLater()
             QWidget().setLayout(layout)
         self.setStyleSheet("")
@@ -734,6 +812,8 @@ class EdgeDockWindow(QWidget):
         self.progress_bar = None
         self.stars_label = None
         self.archive_btn = None
+        self.more_menu = None
+        self.more_btn = None
         self._archive_dialog = None
         self.scroll = None
         self.task_container = None
@@ -748,12 +828,14 @@ class EdgeDockWindow(QWidget):
         self._build_ui()
         self._reload_tasks_ui()
         self._show_hint()
-        w = int(self.config.get("window_width", 340))
-        h = int(self.config.get("window_height", 520))
+        w = int(self.config.get("window_width", 460))
+        h = int(self.config.get("window_height", 740))
         self.resize(w, h)
+        self._apply_window_mask()
         if self.galaxy_bg:
             self.galaxy_bg.setGeometry(self.rect())
             self._stack_galaxy_background()
+        self._apply_compact_mode(self.config.get("compact_mode", False))
         self.show()
         self.raise_()
         QTimer.singleShot(100, self._apply_blur)
@@ -785,7 +867,7 @@ class EdgeDockWindow(QWidget):
         show_action = menu.addAction("显示窗口")
         show_action.triggered.connect(self.expand)
         hide_action = menu.addAction("隐藏到边缘")
-        hide_action.triggered.connect(self.collapse)
+        hide_action.triggered.connect(self._hide_window)
         menu.addSeparator()
         quit_action = menu.addAction("退出")
         quit_action.triggered.connect(self._quit_app)
@@ -828,7 +910,7 @@ class EdgeDockWindow(QWidget):
 
     def toggle_visibility(self) -> None:
         if self._expanded:
-            self.collapse()
+            self._hide_window()
         else:
             self.expand()
 
@@ -838,7 +920,18 @@ class EdgeDockWindow(QWidget):
             self._stack_galaxy_background()
         if self.star_ring and self.panel:
             self.star_ring.setGeometry(self.panel.rect())
+        if self.forest:
+            self.forest.setGeometry(self.rect())
+            self.forest.lower()
+        self._apply_window_mask()
         super().resizeEvent(event)
+
+    def _apply_window_mask(self) -> None:
+        if self.config.get("theme") in ("forest", "cosmos"):
+            path = outline(self.width(), self.height(), bool(self.config.get("waves", True)))
+            self.setMask(QRegion(path.toFillPolygon().toPolygon()))
+        else:
+            self.clearMask()
 
     def _on_input_changed(self, text: str) -> None:
         if self.galaxy_bg:
@@ -851,24 +944,47 @@ class EdgeDockWindow(QWidget):
         self._palette = theme.get_palette(self.config.get("theme"))
         opacity = self.config.get("opacity", 0.92)
         qss = theme.panel_qss(self._palette, opacity)
+        if self.config.get("theme") == "forest":
+            qss += "\nQFrame#panel { background: transparent; border: none; }\n"
+        qss += f"\nQLabel#taskTitleLabel {{ font-size: {int(self.config.get('task_font', 15))}px; }}\n"
         if isinstance(self.panel, GlassPanel):
             self.panel.set_glass_opacity(opacity)
             if self.ink_fog_overlay:
                 self.ink_fog_overlay.set_opacity(opacity)
             self.setStyleSheet(qss)
             self.scroll.viewport().setStyleSheet("background: transparent; border: none;")
-            self.scroll.setStyleSheet(
-                f"QScrollArea#taskScroll {{ background: {self._palette['task_area_bg']}; "
-                f"border: 1px solid {self._palette['card_border']}; border-radius: 14px; }}"
-            )
+            if self.config.get("theme") == "forest":
+                self.scroll.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+                self.scroll.viewport().setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+                self.scroll.viewport().setAutoFillBackground(False)
+                self.task_container.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+                self.scroll.setStyleSheet("QScrollArea#taskScroll { background: transparent; border: none; }")
+                self.scroll.viewport().setStyleSheet("background: transparent; border: none;")
+            else:
+                self.scroll.setStyleSheet(
+                    f"QScrollArea#taskScroll {{ background: {self._palette['task_area_bg']}; "
+                    f"border: 1px solid {self._palette['card_border']}; border-radius: 14px; }}"
+                )
         else:
             self.setStyleSheet("")
-            self.panel.setStyleSheet(qss)
-            self.scroll.viewport().setStyleSheet(
-                f"background: {self._palette['task_area_bg']}; border: none;"
-            )
+            if self.config.get("theme") == "forest":
+                self.panel.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+                self.panel.setStyleSheet(qss)
+                self.scroll.setStyleSheet("QScrollArea#taskScroll { background: transparent; border: none; }")
+                self.scroll.viewport().setStyleSheet("background: transparent; border: none;")
+            else:
+                self.panel.setStyleSheet(qss)
+                self.scroll.viewport().setStyleSheet(
+                    f"background: {self._palette['task_area_bg']}; border: none;"
+                )
         self._refresh_task_rows_theme()
         self._apply_motto()
+        if self.forest:
+            self.forest.setGeometry(self.rect())
+            self.forest.set_animated(bool(self.config.get("scene_motion", True)))
+            self.forest.show()
+            self.forest.lower()
+        self._apply_compact_mode(self.config.get("compact_mode", False))
 
     def _stack_galaxy_background(self) -> None:
         """深空背景 + 水墨雾边：置于面板之下。"""
@@ -925,14 +1041,33 @@ class EdgeDockWindow(QWidget):
         self.galaxy_bg.set_mouse_local(QPointF(local))
 
     def eventFilter(self, watched, event) -> bool:
+        if watched is getattr(self, "input_edit", None) and event.type() == QEvent.Type.KeyPress:
+            if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+                self._quick_add()
+                return True
         if self.galaxy_bg and event.type() == QEvent.Type.MouseMove:
             if isinstance(event, QMouseEvent):
                 self._forward_galaxy_mouse(event)
+        if watched is self._active_add_field:
+            if event.type() == QEvent.Type.KeyPress:
+                if event.key() == Qt.Key.Key_Escape:
+                    self._cancel_add_field()
+                    return True
+                if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+                    self._on_add_field_return()
+                    return True
+            if event.type() == QEvent.Type.FocusOut and self._active_add_field is not None:
+                QTimer.singleShot(0, self._commit_add_if_focus_left)
         return super().eventFilter(watched, event)
+
+    def _commit_add_if_focus_left(self) -> None:
+        field = self._active_add_field
+        if field is not None and QApplication.focusWidget() is not field:
+            self._on_add_field_return()
 
     def _apply_blur(self) -> None:
         hwnd = int(self.winId())
-        if theme.is_cosmos(self._palette):
+        if theme.is_cosmos(self._palette) or self.config.get("theme") == "forest":
             clear_acrylic(hwnd)
             self._stack_galaxy_background()
             return
@@ -950,6 +1085,7 @@ class EdgeDockWindow(QWidget):
             self._save_config()
         self.motto_banner.update_theme(self._palette)
         self.motto_letter.update_theme(self._palette)
+        self.motto_banner.setVisible(bool(self.config.get("motto_enabled", False)) and not self.config.get("compact_mode", False))
         self.motto_banner.configure(
             short=self.config.get("motto_text", ""),
             full=self.config.get("motto_full", ""),
@@ -959,9 +1095,10 @@ class EdgeDockWindow(QWidget):
 
     def apply_settings(self) -> None:
         self.config = load_config()
-        w = int(self.config.get("window_width", 340))
-        h = int(self.config.get("window_height", 520))
+        w = int(self.config.get("window_width", 460))
+        h = int(self.config.get("window_height", 740))
         self.resize(w, h)
+        self._apply_window_mask()
         self._apply_stylesheet()
         self._setup_window()
         self.show()
@@ -1032,8 +1169,8 @@ class EdgeDockWindow(QWidget):
             return QRect(cx, screen.top(), strip_w, peek)
         return QRect(cx, screen.bottom() - peek + 1, strip_w, peek)
 
-    def _show_peek_strip(self) -> None:
-        if not self.config.get("auto_hide", True):
+    def _show_peek_strip(self, force: bool = False) -> None:
+        if not force and not self.config.get("auto_hide", True):
             return
         geo = self._peek_strip_geometry()
         edge = self.config.get("dock_edge", "right")
@@ -1058,9 +1195,9 @@ class EdgeDockWindow(QWidget):
         if edge == "right":
             return QRect(screen.right() - w + 1, screen.center().y() - h // 2, w, h)
         if edge == "left":
-            return QRect(screen.left() - 1, screen.center().y() - h // 2, w, h)
+            return QRect(screen.left(), screen.center().y() - h // 2, w, h)
         if edge == "top":
-            return QRect(screen.center().x() - w // 2, screen.top() - 1, w, h)
+            return QRect(screen.center().x() - w // 2, screen.top(), w, h)
         return QRect(screen.center().x() - w // 2, screen.bottom() - h + 1, w, h)
 
     def _collapsed_geometry(self) -> QRect:
@@ -1074,7 +1211,7 @@ class EdgeDockWindow(QWidget):
             return QRect(full.left() - full.width() + peek, full.y(), full.width(), full.height())
         if edge == "top":
             return QRect(full.x(), full.top() - full.height() + peek, full.width(), full.height())
-        return QRect(full.x(), full.bottom() - peek, full.width(), full.height())
+        return QRect(full.x(), full.bottom() - peek + 1, full.width(), full.height())
 
     def _animate_to(self, target: QRect, immediate: bool = False) -> None:
         if self._anim:
@@ -1098,10 +1235,13 @@ class EdgeDockWindow(QWidget):
 
     def _on_anim_finished(self) -> None:
         if not self._expanded:
-            self._show_peek_strip()
+            self._show_peek_strip(force=self._manual_hidden)
+            self._update_tray_tooltip()
 
     def expand(self, immediate: bool = False) -> None:
+        self._scene_motion(True)
         self._expanded = True
+        self._manual_hidden = False
         self._hide_timer.stop()
         self._hide_peek_strip()
         self._animate_to(self._expanded_geometry(), immediate=immediate)
@@ -1110,10 +1250,18 @@ class EdgeDockWindow(QWidget):
         self.activateWindow()
         self._update_tray_tooltip()
 
+    def _auto_collapse(self):
+        if (self.config.get("auto_hide", True) and not self._is_typing()
+                and not QApplication.activeModalWidget() and not QApplication.activePopupWidget()):
+            self.collapse()
+
+    def _scene_motion(self, visible):
+        for scene in (self.forest, self.galaxy_bg, self.orbit_progress, self.motto_banner):
+            if scene:
+                scene.set_animated(visible and self.config.get("scene_motion", True))
+
     def collapse(self) -> None:
-        if not self.config.get("auto_hide", True):
-            self.status_label.setText("已固定显示，点 📌 可开启自动隐藏")
-            return
+        self._scene_motion(False)
         self._expanded = False
         self._hide_peek_strip()
         self._animate_to(self._collapsed_geometry())
@@ -1141,13 +1289,46 @@ class EdgeDockWindow(QWidget):
             return True
         return False
 
+    def _hide_window(self) -> None:
+        self._manual_hidden = True
+        self.collapse()
+
+    def _clear_status(self) -> None:
+        self.status_label.clear()
+        self.status_label.hide()
+        if self.panel and self.layout():
+            self.layout().activate()
+
+    def _set_status(self, message: str, timeout_ms: int = 5000) -> None:
+        self._status_timer.stop()
+        self.status_label.setText(message)
+        self.status_label.setVisible(not bool(self.config.get("compact_mode", False)))
+        self._status_timer.start(timeout_ms)
+
+    def _apply_compact_mode(self, enabled: bool) -> None:
+        if not hasattr(self, "motto_banner"):
+            return
+        self.motto_banner.set_animated(bool(self.config.get("scene_motion", True)))
+        self.motto_banner.setVisible(bool(self.config.get("motto_enabled", False)) and not enabled)
+        self.stars_label.setVisible(not enabled) if self.stars_label else None
+        self.status_label.setVisible(not enabled and bool(self.status_label.text()))
+        self.more_btn.setVisible(True)
+        if self.panel and self.layout():
+            self.layout().activate()
+
+    def _save_window_size(self) -> None:
+        self.config["window_width"] = self.width()
+        self.config["window_height"] = self.height()
+        self.config["size_chosen"] = True
+        self._save_config()
+
     def _toggle_auto_hide(self) -> None:
         self.config["auto_hide"] = not self.config.get("auto_hide", True)
         self._save_config()
         if self.config["auto_hide"]:
-            self.status_label.setText("已开启贴边自动隐藏")
+            self._set_status("已开启贴边自动隐藏")
         else:
-            self.status_label.setText("已固定显示，窗口不会自动隐藏")
+            self._set_status("已固定显示，窗口不会自动隐藏")
             self.expand()
         self._update_tray_tooltip()
 
@@ -1157,16 +1338,13 @@ class EdgeDockWindow(QWidget):
         dlg.exec()
 
     def _on_settings_saved(self, config: dict[str, Any]) -> None:
-        prev_cosmos = self._ui_cosmos
+        draft = self.input_edit.toPlainText()
         self.config = config
-        new_cosmos = self._is_cosmos_ui()
-        if prev_cosmos != new_cosmos:
-            self._rebuild_ui_for_theme()
-        else:
-            self.apply_settings()
-            self._reload_tasks_ui()
-            if not self._expanded:
-                self._show_peek_strip()
+        self._palette = theme.get_palette(config["theme"])
+        self._setup_window()
+        self._rebuild_ui_for_theme()
+        self.input_edit.setPlainText(draft)
+        self.expand(immediate=True)
 
     def _cancel_task_motion(self) -> None:
         """停止任务滑动/分组动画，避免 reload 时控件悬空。"""
@@ -1213,7 +1391,7 @@ class EdgeDockWindow(QWidget):
 
     def _reload_tasks_ui(self) -> None:
         self._cancel_task_motion()
-        self._cancel_add_field()
+        self._cancel_add_field(commit=True)
         if self._is_cosmos_ui():
             self._remove_galaxy_mouse_tracking()
 
@@ -1224,20 +1402,17 @@ class EdgeDockWindow(QWidget):
             if item.widget():
                 item.widget().deleteLater()
 
-        if not self.tasks:
-            if self._is_cosmos_ui():
-                empty_text = "星图尚空，向宇宙投下一颗种子吧 ✦"
-            else:
-                empty_text = "还没有任务，在下方输入描述让 AI 帮你分解…"
-            empty = QLabel(empty_text)
+        if not self.tasks and not self.groups:
+            empty = QLabel("这里还很安静。先建一个任务组，写下第一件小事吧。" if self.config.get("theme") == "forest" else "还没有任务。新建一个任务组，或让 AI 帮你拆分计划。")
             empty.setObjectName("emptyLabel")
             empty.setWordWrap(True)
             empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self.task_layout.addWidget(empty)
             self._update_progress()
-            if self._is_cosmos_ui():
-                self._install_galaxy_mouse_tracking()
-            return
+            if not self.groups:
+                if self._is_cosmos_ui():
+                    self._install_galaxy_mouse_tracking()
+                return
 
         self._prune_empty_groups()
         self._sort_groups_in_memory()
@@ -1245,9 +1420,6 @@ class EdgeDockWindow(QWidget):
         for group in self.groups:
             group_id = group["id"]
             group_tasks = [t for t in self.tasks if t.get("group_id") == group_id]
-            if not group_tasks:
-                continue
-
             undone = [t for t in group_tasks if not t.get("done")]
             done = [t for t in group_tasks if t.get("done")]
             ordered_tasks = undone + done
@@ -1276,6 +1448,8 @@ class EdgeDockWindow(QWidget):
                     self.task_container,
                     cosmos_mode=self._is_cosmos_ui(),
                 )
+                row._done_callback = lambda r=row: self._on_task_toggled(r)
+                row._done_dismiss = lambda r=row: self._on_task_undone(r)
                 row.changed.connect(self._persist_tasks)
                 row.completed.connect(lambda r=row: self._schedule_slide_to_bottom(r))
                 row.uncompleted.connect(lambda r=row: self._reorder_row_instant(r))
@@ -1290,8 +1464,9 @@ class EdgeDockWindow(QWidget):
         self.scroll.verticalScrollBar().setValue(scroll_val)
 
     def _prune_empty_groups(self) -> None:
-        active_ids = {t.get("group_id") for t in self.tasks}
-        self.groups = [g for g in self.groups if g["id"] in active_ids]
+        # 空任务组是合法状态，保留它们以便用户稍后继续添加任务。
+        valid_ids = {str(g.get("id", "")) for g in self.groups}
+        self.tasks = [t for t in self.tasks if str(t.get("group_id", "")) in valid_ids]
 
     def _sort_groups_in_memory(self) -> None:
         self.groups = sort_groups_by_completion(self.groups, self.tasks)
@@ -1363,24 +1538,25 @@ class EdgeDockWindow(QWidget):
             return
 
         group_id = str(uuid.uuid4())
-        self.groups.append({"id": group_id, "title": group_title_from_input(dialog.group_title)})
-        self.tasks.append({
-            "id": str(uuid.uuid4()),
-            "title": dialog.first_task,
-            "done": False,
-            "group_id": group_id,
-        })
-        self._persist_tasks()
+        title = dialog.group_title.strip()
+        self.groups.append({"id": group_id, "title": title})
+        task_text = dialog.first_task.strip()
+        if task_text:
+            self.tasks.append({"id": str(uuid.uuid4()), "title": task_text,
+                               "done": False, "group_id": group_id})
+        save_task_data(self.tasks, self.groups)
         self._reload_tasks_ui()
         self.scroll.verticalScrollBar().setValue(self.scroll.verticalScrollBar().maximum())
-        self.status_label.setText("任务组已创建，可以继续添加任务。")
+        self._set_status("\u4efb\u52a1\u7ec4\u5df2\u521b\u5efa\uff0c\u53ef\u4ee5\u7ee7\u7eed\u6dfb\u52a0\u4efb\u52a1\u3002", 3500)
+        if not task_text:
+            self._on_group_add_requested(group_id)
 
     # ------------------------------------------------------------------
     # 分组内手动添加任务
     # ------------------------------------------------------------------
     def _on_group_add_requested(self, group_id: str) -> None:
         # 如果已有活跃的添加输入框，先清理
-        self._cancel_add_field()
+        self._cancel_add_field(commit=True)
 
         # 确保分组展开
         self._collapsed_groups.discard(group_id)
@@ -1416,11 +1592,13 @@ class EdgeDockWindow(QWidget):
 
         palette = self._palette
         styles = theme.group_header_controls_qss(palette)
-        field = QLineEdit()
+        field = QTextEdit()
         field.setObjectName("groupAddField")
-        field.setPlaceholderText("输入任务标题，回车添加；空回车完成…")
-        field.setStyleSheet(styles["add_field"])
-        field.returnPressed.connect(self._on_add_field_return)
+        field.setPlaceholderText("写下任务，按 Ctrl+Enter 保存。Esc 放弃。可输入多行内容")
+        field.setMinimumHeight(68)
+        field.setMaximumHeight(150)
+        field.setStyleSheet(theme.group_header_controls_qss(self._palette)["add_field"])
+        field.installEventFilter(self)
         field.textChanged.connect(self._follow_add_field)
         self._active_add_field = field
         self._active_add_group_id = group_id
@@ -1436,10 +1614,13 @@ class EdgeDockWindow(QWidget):
             return
         self.scroll.ensureWidgetVisible(field, 0, 50)
 
-    def _cancel_add_field(self) -> None:
-        """移除活跃的添加输入框（如果有的话）。"""
+    def _cancel_add_field(self, *, commit: bool = False) -> None:
+        """移除输入框，可在界面刷新或切换分组时先保存已有文字。"""
         field = self._active_add_field
         if field is None:
+            return
+        if commit and field.toPlainText().strip():
+            self._on_add_field_return()
             return
         self._active_add_field = None
         self._active_add_group_id = ""
@@ -1461,11 +1642,9 @@ class EdgeDockWindow(QWidget):
         field = self._active_add_field
         if field is None:
             return
-        text = field.text().strip()
+        text = field.toPlainText().strip()
         if not text:
-            # 空回车 → 结束添加
             self._cancel_add_field()
-            self._persist_tasks()
             return
 
         group_id = self._active_add_group_id
@@ -1488,6 +1667,8 @@ class EdgeDockWindow(QWidget):
             self.task_container,
             cosmos_mode=self._is_cosmos_ui(),
         )
+        row._done_callback = lambda r=row: self._on_task_toggled(r)
+        row._done_dismiss = lambda r=row: self._on_task_undone(r)
         row.changed.connect(self._persist_tasks)
         row.completed.connect(lambda r=row: self._schedule_slide_to_bottom(r))
         row.uncompleted.connect(lambda r=row: self._reorder_row_instant(r))
@@ -1498,13 +1679,35 @@ class EdgeDockWindow(QWidget):
         else:
             self.task_layout.addWidget(row)
 
-        # 清空输入框准备下一条
-        field.clear()
-        field.setFocus()
+        # 保存后关闭编辑框，避免鼠标离开时误取消正在输入的任务。
+        self._active_add_field = None
+        self._active_add_group_id = ""
+        self.task_layout.removeWidget(field)
+        field.deleteLater()
         save_task_data(self.tasks, self.groups)
         self._update_all_group_headers()
         self._update_progress()
         QTimer.singleShot(50, self._follow_add_field)
+
+    def _on_task_toggled(self, row: TaskRow) -> None:
+        self._set_task_done(row, True)
+        self._schedule_slide_to_bottom(row)
+
+    def _on_task_undone(self, row: TaskRow) -> None:
+        self._set_task_done(row, False)
+        self._reorder_row_instant(row)
+
+    def _set_task_done(self, row: TaskRow, done: bool) -> None:
+        for task in self.tasks:
+            if task.get("id") == row.task_id:
+                task["done"] = done
+                task["title"] = row.title
+                break
+        save_task_data(self.tasks, self.groups)
+        self._update_all_group_headers()
+        self._update_progress()
+        if self.forest:
+            self.forest.progress(sum(bool(t.get("done")) for t in self.tasks), len(self.tasks))
 
     def _update_progress(self) -> None:
         total = len(self.tasks)
@@ -1532,6 +1735,11 @@ class EdgeDockWindow(QWidget):
                 self.progress_label.setText(f"已完成 {done}/{total}")
                 if self.progress_bar:
                     self.progress_bar.setValue(int(done / total * 100))
+        if self.forest:
+            self.forest.progress(done, total, any(self._group_fully_done(group["id"]) for group in self.groups))
+            if self.stars_label:
+                self.stars_label.setText("小屋亮灯了" if self.forest.lit else
+                                         "萤火来啦" if done else "从一件小事开始")
 
     def _persist_tasks(self) -> None:
         rows: list[dict[str, Any]] = []
@@ -1546,7 +1754,13 @@ class EdgeDockWindow(QWidget):
                         "group_id": widget.group_id,
                     }
                 )
-        self.tasks = rows
+        if not rows and not self.groups:
+            self.tasks = []
+        else:
+            row_map = {task["id"]: task for task in rows}
+            self.tasks = [row_map.get(task.get("id"), task) for task in self.tasks]
+            present = {task["id"] for task in self.tasks}
+            self.tasks.extend(task for task in rows if task["id"] not in present)
         self._prune_empty_groups()
         self._sort_groups_in_memory()
         save_task_data(self.tasks, self.groups)
@@ -1863,8 +2077,7 @@ class EdgeDockWindow(QWidget):
             self.archived_tasks.insert(0, archived)
         self.tasks = [t for t in self.tasks if t["id"] not in ids]
         self._prune_empty_groups()
-        save_task_data(self.tasks, self.groups)
-        save_archived_tasks(self.archived_tasks)
+        self._save_config()
         self._update_archive_btn()
         self._reload_tasks_ui()
 
@@ -1886,22 +2099,22 @@ class EdgeDockWindow(QWidget):
             return
         self._archive_tasks(list(self.tasks))
 
-    def _restore_into_active(self, task: dict[str, Any]) -> None:
-        group_id = str(task.get("group_id", ""))
-        if not group_id or not any(g["id"] == group_id for g in self.groups):
-            group_id = str(uuid.uuid4())
-            title = group_title_from_input(
-                str(task.get("group_title", "") or "已恢复任务")
-            )
-            self.groups.append({"id": group_id, "title": title})
-        self.tasks.append(
-            {
-                "id": task["id"],
-                "title": task["title"],
-                "done": bool(task.get("done", False)),
-                "group_id": group_id,
-            }
-        )
+    def _restore_into_active(self, task: dict[str, Any], group_map: dict[str, str] | None = None) -> None:
+        group_map = group_map if group_map is not None else {}
+        original_id = str(task.get("group_id", ""))
+        group_id = group_map.get(original_id, "")
+        if not group_id:
+            if original_id and any(g["id"] == original_id for g in self.groups):
+                group_id = original_id
+            else:
+                group_id = original_id or str(uuid.uuid4())
+                title = str(task.get("group_title", "") or "已恢复任务")
+                self.groups.append({"id": group_id, "title": title})
+            group_map[original_id] = group_id
+        if any(t.get("id") == task.get("id") for t in self.tasks):
+            return
+        self.tasks.append({"id": task["id"], "title": task["title"],
+                           "done": bool(task.get("done", False)), "group_id": group_id})
 
     def _restore_archived(self, task_id: str) -> None:
         task = next((t for t in self.archived_tasks if t["id"] == task_id), None)
@@ -1909,8 +2122,7 @@ class EdgeDockWindow(QWidget):
             return
         self.archived_tasks = [t for t in self.archived_tasks if t["id"] != task_id]
         self._restore_into_active(task)
-        save_archived_tasks(self.archived_tasks)
-        save_task_data(self.tasks, self.groups)
+        self._save_config()
         self._update_archive_btn()
         self._reload_tasks_ui()
         self._refresh_archive_dialog()
@@ -1918,11 +2130,11 @@ class EdgeDockWindow(QWidget):
     def _restore_all_archived(self) -> None:
         if not self.archived_tasks:
             return
+        group_map: dict[str, str] = {}
         for task in list(self.archived_tasks):
-            self._restore_into_active(task)
+            self._restore_into_active(task, group_map)
         self.archived_tasks = []
-        save_archived_tasks(self.archived_tasks)
-        save_task_data(self.tasks, self.groups)
+        self._save_config()
         self._update_archive_btn()
         self._reload_tasks_ui()
         self._refresh_archive_dialog()
@@ -1980,8 +2192,28 @@ class EdgeDockWindow(QWidget):
     def _on_archive_dialog_closed(self) -> None:
         self._archive_dialog = None
 
+    def _quick_add(self):
+        title = self.input_edit.toPlainText().strip()
+        if not title or not self.input_edit.isEnabled():
+            self.input_edit.setFocus()
+            return
+        group = next((item for item in self.groups if item["title"] == "随手记"), None)
+        if not group:
+            group = {"id": str(uuid.uuid4()), "title": "随手记"}
+            self.groups.insert(0, group)
+        self._collapsed_groups.discard(group["id"])
+        task = {"id": str(uuid.uuid4()), "title": title, "done": False, "group_id": group["id"]}
+        self.tasks.insert(0, task)
+        save_task_data(self.tasks, self.groups)
+        self.input_edit.clear()
+        self._reload_tasks_ui()
+        row = next(item for item in self._task_rows() if item.task_id == task["id"])
+        self.task_layout.activate()
+        self.scroll.ensureVisible(0, max(0, row.y()-42), 0, 40)
+        self.input_edit.setFocus()
+
     def _on_submit(self) -> None:
-        text = self.input_edit.text().strip()
+        text = self.input_edit.toPlainText().strip()
         if not text:
             return
         if self._worker and self._worker.isRunning():
@@ -1991,9 +2223,9 @@ class EdgeDockWindow(QWidget):
 
         self.send_btn.setEnabled(False)
         self.input_edit.setEnabled(False)
-        self.status_label.setText("星环旋转中，正在生成星图…")
+        self._set_status("星环旋转中，正在生成星图…")
         self._pending_group_title = text
-        if self.star_ring:
+        if self.star_ring and self.config.get("scene_motion", True):
             self.star_ring.start()
         if self.galaxy_bg:
             self.galaxy_bg.set_input_glow(0.5)
@@ -2013,9 +2245,8 @@ class EdgeDockWindow(QWidget):
         self._stop_star_ring()
         self.send_btn.setEnabled(True)
         self.input_edit.setEnabled(True)
-        self.input_edit.clear()
         galaxy = group_title_from_input(self._pending_group_title)
-        self.status_label.setText(f"你的计划被拆解为 {len(titles)} 颗星球 · 🌌 {galaxy}星系")
+        self._set_status(f"你的计划被拆解为 {len(titles)} 条任务，已放进「{galaxy}」。", 7000)
 
         group_id = str(uuid.uuid4())
         self.groups.append(
@@ -2036,15 +2267,17 @@ class EdgeDockWindow(QWidget):
         self._pending_group_title = ""
         save_task_data(self.tasks, self.groups)
         self._reload_tasks_ui()
+        self.input_edit.clear()
 
     def _on_breakdown_err(self, message: str) -> None:
         self._stop_star_ring()
         self.send_btn.setEnabled(True)
         self.input_edit.setEnabled(True)
-        self.status_label.setText(message)
+        self._set_status(message, 10000)
 
     def _set_regroup_busy(self, busy: bool) -> None:
         self.regroup_btn.setEnabled(not busy)
+        self.create_group_btn.setEnabled(not busy)
         self.send_btn.setEnabled(not busy)
         self.input_edit.setEnabled(not busy)
 
@@ -2060,7 +2293,7 @@ class EdgeDockWindow(QWidget):
             )
             return
         scope = legacy_group_ids(self.groups)
-        self.status_label.setText("正在用 AI 整理历史任务分组…")
+        self._set_status("正在用 AI 整理历史任务分组…")
         self._start_ai_regroup(scope_group_ids=scope)
 
     def _on_regroup_clicked(self) -> None:
@@ -2100,7 +2333,7 @@ class EdgeDockWindow(QWidget):
         self._regroup_scope = scope_group_ids
         self._set_regroup_busy(True)
         if not self.status_label.text().startswith("正在用 AI"):
-            self.status_label.setText("正在用 AI 智能分组…")
+            self._set_status("正在用 AI 智能分组…")
 
         self._regroup_worker = RegroupWorker(self.tasks, self.config, scope_group_ids)
         self._regroup_worker.finished_ok.connect(self._on_regroup_ok)
@@ -2120,19 +2353,19 @@ class EdgeDockWindow(QWidget):
         self._reload_tasks_ui()
         self._set_regroup_busy(False)
         group_count = len(self.groups)
-        self.status_label.setText(f"已整理为 {group_count} 个任务组")
+        self._set_status(f"已整理为 {group_count} 个任务组")
 
     def _on_regroup_err(self, message: str) -> None:
         self._regroup_scope = None
         self._set_regroup_busy(False)
-        self.status_label.setText(message)
+        self._set_status(message, 10000)
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
             pos = event.position().toPoint()
             if self._hit_resize_zone(pos):
                 self._resizing = True
-                self._resize_start = (pos, self.width(), self.height())
+                self._resize_start = (event.globalPosition().toPoint(), self.width(), self.height())
             elif pos.y() < 40:
                 self._drag_pos = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
         super().mousePressEvent(event)
@@ -2142,7 +2375,7 @@ class EdgeDockWindow(QWidget):
             self.galaxy_bg.set_mouse_local(event.position())
         pos = event.position().toPoint()
         if self._resizing and self._resize_start:
-            delta = pos - self._resize_start[0]
+            delta = event.globalPosition().toPoint() - self._resize_start[0]
             edge = self.config.get("dock_edge", "right")
             if edge in ("left", "right"):
                 new_w = max(260, self._resize_start[1] + (delta.x() if edge == "left" else -delta.x()))
@@ -2152,7 +2385,7 @@ class EdgeDockWindow(QWidget):
                 self.resize(self.width(), new_h)
             self.config["window_width"] = self.width()
             self.config["window_height"] = self.height()
-            self._save_config()
+            self._resize_write_timer.start(300)
             if self._expanded:
                 self.setGeometry(self._expanded_geometry())
         elif self._drag_pos and event.buttons() & Qt.MouseButton.LeftButton:
@@ -2172,15 +2405,18 @@ class EdgeDockWindow(QWidget):
         self._drag_pos = None
         self._resizing = False
         self._resize_start = None
+        if self._resize_write_timer.isActive():
+            self._resize_write_timer.stop()
+            self._save_window_size()
         super().mouseReleaseEvent(event)
 
     def _hit_resize_zone(self, pos) -> bool:
         edge = self.config.get("dock_edge", "right")
-        zone = 12
+        zone = 46 if self.config.get("waves", True) and self.config.get("theme") in ("forest", "cosmos") else 12
         if edge == "right":
-            return pos.x() <= zone
+            return pos.x() <= zone and 145 <= pos.y() <= self.height()-65
         if edge == "left":
-            return pos.x() >= self.width() - zone
+            return pos.x() >= self.width() - zone and 145 <= pos.y() <= self.height()-65
         if edge == "top":
             return pos.y() >= self.height() - zone
         return pos.y() <= zone

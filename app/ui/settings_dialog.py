@@ -32,9 +32,10 @@ class SettingsDialog(QDialog):
     settings_saved = pyqtSignal(dict)
 
     THEME_OPTIONS = [
+        ("月光森林", "forest"),
+        ("星河深空", "cosmos"),
         ("浅色", "light"),
         ("深色", "dark"),
-        ("星河深空", "cosmos"),
     ]
 
     BLUR_PRESETS = [
@@ -47,17 +48,17 @@ class SettingsDialog(QDialog):
 
     CELEBRATION_OPTIONS = [
         ("关闭", "off"),
-        ("超新星", "both"),
-        ("超新星", "firework"),
-        ("超新星", "confetti"),
+        ("萤火微光", "firefly"),
+        ("烟花绽放", "firework"),
+        ("纸屑飞舞", "confetti"),
     ]
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("设置")
+        self._config = load_config()
+        self.setWindowTitle("林间小屋设置" if self._config.get("theme") == "forest" else "设置")
         self.setMinimumWidth(420)
         self.setMinimumHeight(360)
-        self._config = load_config()
         self._build_ui()
         self._load_values()
         self._apply_theme()
@@ -66,9 +67,9 @@ class SettingsDialog(QDialog):
     def _clamp_dialog_height(self) -> None:
         screen = QApplication.primaryScreen()
         if screen:
-            max_h = int(screen.availableGeometry().height() * 0.82)
-            self.setMaximumHeight(max(max_h, 420))
-            self.resize(440, min(520, max_h))
+            max_h = max(420, int(screen.availableGeometry().height() * 0.82))
+            self.setMaximumHeight(max_h)
+            self.resize(460, min(620, max_h))
         else:
             self.setMaximumHeight(560)
             self.resize(440, 520)
@@ -115,12 +116,16 @@ class SettingsDialog(QDialog):
         form.addRow("停靠位置", self.dock_combo)
 
         self.width_spin = QSpinBox()
-        self.width_spin.setRange(260, 600)
+        self.width_spin.setRange(400, 900)
         form.addRow("窗口宽度", self.width_spin)
 
         self.height_spin = QSpinBox()
-        self.height_spin.setRange(300, 900)
+        self.height_spin.setRange(520, 1400)
         form.addRow("窗口高度", self.height_spin)
+
+        self.task_font_spin = QSpinBox()
+        self.task_font_spin.setRange(12, 24)
+        form.addRow("任务文字大小", self.task_font_spin)
 
         self.peek_spin = QSpinBox()
         self.peek_spin.setRange(4, 24)
@@ -130,6 +135,13 @@ class SettingsDialog(QDialog):
         self.opacity_spin.setRange(0.5, 1.0)
         self.opacity_spin.setSingleStep(0.05)
         form.addRow("窗口不透明度", self.opacity_spin)
+
+        self.waves_check = QCheckBox("使用手绘波浪边缘")
+        self.motion_check = QCheckBox("开启环境动画")
+        self.compact_check = QCheckBox("精简显示，留出更多任务空间")
+        form.addRow("外观", self.waves_check)
+        form.addRow("动效", self.motion_check)
+        form.addRow("布局", self.compact_check)
 
         blur_row = QHBoxLayout()
         self.blur_combo = QComboBox()
@@ -200,8 +212,8 @@ class SettingsDialog(QDialog):
     def _load_values(self) -> None:
         c = self._config
         theme_idx = next(
-            (i for i, (_, v) in enumerate(self.THEME_OPTIONS) if v == c.get("theme", "cosmos")),
-            2,
+            (i for i, (_, v) in enumerate(self.THEME_OPTIONS) if v == c.get("theme", "forest")),
+            0,
         )
         self.theme_combo.setCurrentIndex(theme_idx)
 
@@ -212,20 +224,24 @@ class SettingsDialog(QDialog):
         edge_map = {"top": 0, "bottom": 1, "left": 2, "right": 3}
         self.dock_combo.setCurrentIndex(edge_map.get(c.get("dock_edge", "right"), 3))
 
-        self.width_spin.setValue(int(c.get("window_width", 340)))
-        self.height_spin.setValue(int(c.get("window_height", 520)))
+        self.width_spin.setValue(int(c.get("window_width", 460)))
+        self.height_spin.setValue(int(c.get("window_height", 740)))
+        self.task_font_spin.setValue(int(c.get("task_font", 15)))
         self.peek_spin.setValue(int(c.get("peek_size", 8)))
         self.opacity_spin.setValue(float(c.get("opacity", 0.92)))
         self.always_top_check.setChecked(bool(c.get("always_on_top", True)))
         self.auto_hide_check.setChecked(bool(c.get("auto_hide", True)))
         self.celebration_check.setChecked(bool(c.get("celebration_enabled", True)))
 
-        style = c.get("celebration_style", "both")
-        style_map = {"firework": 0, "confetti": 1, "both": 2, "off": 0}
-        self.celebration_combo.setCurrentIndex(style_map.get(style, 2))
+        style = c.get("celebration_style", "firefly")
+        style_map = {"firefly": 0, "firework": 1, "confetti": 2, "both": 1, "off": 0}
+        self.celebration_combo.setCurrentIndex(style_map.get(style, 0))
         self._on_celebration_toggled()
 
-        self.motto_check.setChecked(bool(c.get("motto_enabled", True)))
+        self.waves_check.setChecked(bool(c.get("waves", True)))
+        self.motion_check.setChecked(bool(c.get("scene_motion", True)))
+        self.compact_check.setChecked(bool(c.get("compact_mode", False)))
+        self.motto_check.setChecked(bool(c.get("motto_enabled", False)))
         self.motto_edit.setText(c.get("motto_text", "咱们先拿出一样作业开始写好不好~✦"))
         self.motto_full_edit.setPlainText(c.get("motto_full", ""))
         icon = c.get("motto_icon", "✨")
@@ -233,11 +249,22 @@ class SettingsDialog(QDialog):
             self.motto_icon_combo.setCurrentIndex(MOTTO_ICONS.index(icon))
 
         blur_color = c.get("blur_color", "#66404040")
-        self.blur_custom.setText(blur_color)
-        for i, (_, color) in enumerate(self.BLUR_PRESETS):
-            if color.lower() == blur_color.lower():
-                self.blur_combo.setCurrentIndex(i)
-                break
+        matching = next((i for i, (_, color) in enumerate(self.BLUR_PRESETS)
+                         if color.lower() == blur_color.lower()), -1)
+        self.blur_combo.setCurrentIndex(max(0, matching))
+        self.blur_custom.setText(blur_color if matching < 0 else "")
+        self.blur_combo.currentIndexChanged.connect(self._select_blur_preset)
+        self.blur_custom.textEdited.connect(self._custom_blur_changed)
+
+    def _select_blur_preset(self, index: int) -> None:
+        if index >= 0:
+            self.blur_custom.setText(self.BLUR_PRESETS[index][1])
+
+    def _custom_blur_changed(self, text: str) -> None:
+        if text.strip():
+            self.blur_combo.blockSignals(True)
+            self.blur_combo.setCurrentIndex(-1)
+            self.blur_combo.blockSignals(False)
 
     def _current_theme_name(self) -> str:
         return self.THEME_OPTIONS[self.theme_combo.currentIndex()][1]
@@ -265,23 +292,30 @@ class SettingsDialog(QDialog):
         else:
             blur_color = self.BLUR_PRESETS[self.blur_combo.currentIndex()][1]
 
-        style_values = ["firework", "confetti", "both"]
+        style_values = ["firefly", "firework", "confetti"]
         celebration_enabled = self.celebration_check.isChecked()
         celebration_style = (
-            style_values[self.celebration_combo.currentIndex()]
+            style_values[max(0, self.celebration_combo.currentIndex())]
             if celebration_enabled
             else "off"
         )
+        blur_color = custom if len(custom) in (7, 9) and custom.startswith("#") else self.BLUR_PRESETS[max(0, self.blur_combo.currentIndex())][1]
 
+        self._config = load_config()
         self._config.update(
             {
                 "theme": self._current_theme_name(),
+                "waves": self.waves_check.isChecked(),
+                "scene_motion": self.motion_check.isChecked(),
+                "compact_mode": self.compact_check.isChecked(),
+                "size_chosen": True,
                 "api_key": self.api_key_edit.text().strip(),
                 "api_base": self.api_base_edit.text().strip() or "https://api.deepseek.com",
                 "model": self.model_edit.text().strip() or "deepseek-chat",
                 "dock_edge": edge_values[self.dock_combo.currentIndex()],
                 "window_width": self.width_spin.value(),
                 "window_height": self.height_spin.value(),
+                "task_font": self.task_font_spin.value(),
                 "peek_size": self.peek_spin.value(),
                 "opacity": self.opacity_spin.value(),
                 "blur_color": blur_color,

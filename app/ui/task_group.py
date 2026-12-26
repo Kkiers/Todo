@@ -10,6 +10,9 @@ from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayou
 from app.ui import theme
 
 
+from app.ui.task_title_label import WrappedLabel
+
+
 class TaskGroupHeader(QWidget):
     """AI 分解对应一组，显示组名与完成进度。支持折叠与手动添加任务。"""
 
@@ -59,9 +62,9 @@ class TaskGroupHeader(QWidget):
         self.add_btn.clicked.connect(lambda: self.add_requested.emit(self.group_id))
         row.addWidget(self.add_btn, 0, Qt.AlignmentFlag.AlignVCenter)
 
-        self.title_label = QLabel()
+        self.title_label = WrappedLabel()
         self.title_label.setObjectName("taskGroupTitle")
-        self.title_label.setWordWrap(False)
+        self.title_label.setWordWrap(True)
         self.title_label.setCursor(Qt.CursorShape.PointingHandCursor)
         self.title_label.mousePressEvent = self._on_toggle_clicked  # type: ignore[method-assign]
         row.addWidget(self.title_label, 1)
