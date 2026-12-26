@@ -125,7 +125,7 @@ class TaskGroupHeader(QWidget):
     def set_title(self, title: str) -> None:
         self._title = title
         if self._cosmos_mode:
-            self.title_label.setText(f"🌌 {title}星系")
+            self.title_label.setText(title)
         else:
             self.title_label.setText(title)
 

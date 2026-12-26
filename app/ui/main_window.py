@@ -58,7 +58,7 @@ from app.ui.archive_dialog import ArchiveDialog
 from app.ui.galaxy_background import GalaxyBackgroundWidget, GalaxyConfig
 from app.ui.firework import celebrate_at
 from app.ui.motion import SkyRibbon, TaskFlourish
-from app.ui.forest import Forest, cosmos_outline, forest_outline
+from app.ui.forest import Forest, cosmos_outline, forest_outline, woodland_edges
 from app.ui.galaxy_progress import GalaxyOrbitProgress
 from app.ui.glass_panel import GlassPanel, InkFogOverlay
 from app.ui.motto_banner import MottoBanner
@@ -621,7 +621,7 @@ class EdgeDockWindow(QWidget):
         self._ui_cosmos = cosmos
 
         self.galaxy_bg = GalaxyBackgroundWidget(self, GalaxyConfig(particle_density=3.5)) if cosmos else None
-        self.ink_fog_overlay = InkFogOverlay(self) if cosmos else None
+        self.ink_fog_overlay = None
 
         root = QVBoxLayout(self)
         shaped = cosmos or self.config.get("theme") == "forest"
@@ -631,64 +631,41 @@ class EdgeDockWindow(QWidget):
             root.setContentsMargins(6, 6, 6, 6)
         root.setSpacing(0)
 
-        self.panel = GlassPanel() if cosmos else QFrame()
+        self.panel = QFrame()
         self.panel.setObjectName("panel")
-        if self.config.get("theme") == "forest":
+        if shaped:
             self.panel.setStyleSheet("background: transparent; border: none;")
 
         panel_layout = QVBoxLayout(self.panel)
-        panel_layout.setContentsMargins(6, 8, 6, 8)
+        inset = max(10, min(54, (self.width()-370)//9))
+        panel_layout.setContentsMargins(inset, max(24,min(72,self.height()//10)), inset, max(30,self.height()//15))
         panel_layout.setSpacing(6)
 
         title_bar = QHBoxLayout()
         title_bar.setSpacing(6 if cosmos else 4)
-        title = QLabel({"cosmos": "✦ 我的星河", "forest": "星苔林地", "light": "今天想完成什么？"}.get(self.config.get("theme"), "Desktop TODO"))
-        title.setObjectName("titleLabel")
+        labels = {"cosmos": "银河渡口", "forest": "星苔林地", "light": "晴日手记", "dark": "夜间手记"}
+        title = QLabel(labels.get(self.config["theme"], "任务"))
+        title.setStyleSheet(f"color: {self._palette['text']}; background: transparent; "
+                           "font: 36px 'SimSun'; border: none;")
         title_bar.addWidget(title)
         self.sky_ribbon = SkyRibbon(self.config["theme"], self._palette,
                                     self.config.get("scene_motion", True), self.panel)
         title_bar.addWidget(self.sky_ribbon, 1)
-
-        if self.config.get("theme") in ("cosmos", "forest"):
-            self.stars_label = QLabel("✨ 已完成 0 项" if self.config.get("theme") == "forest" else "✨ 已点亮 0 颗星星")
-            self.stars_label.setObjectName("starsLabel")
-            title_bar.addWidget(self.stars_label)
-            title_bar.addSpacing(4)
-        else:
-            self.stars_label = None
-
-        pin_btn = QPushButton("📌")
-        pin_btn.setObjectName("iconBtn")
-        pin_btn.setToolTip("切换自动隐藏")
-        pin_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        pin_btn.setFixedSize(28, 28)
-        pin_btn.clicked.connect(self._toggle_auto_hide)
-        title_bar.addWidget(pin_btn)
-
-        settings_btn = QPushButton("⚙")
-        settings_btn.setObjectName("iconBtn")
-        settings_btn.setToolTip("设置")
-        settings_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        settings_btn.setFixedSize(28, 28)
+        self.stars_label = None
+        theme_btn = QPushButton(dict(forest="森林", cosmos="星河", light="浅色", dark="深色")[self.config["theme"]])
+        theme_menu = QMenu(theme_btn)
+        for caption, value in SettingsDialog.THEME_OPTIONS:
+            action = theme_menu.addAction(caption)
+            action.setCheckable(True)
+            action.setChecked(value == self.config["theme"])
+            action.triggered.connect(lambda checked=False, name=value: self._choose_theme(name))
+        theme_btn.setMenu(theme_menu)
+        title_bar.addWidget(theme_btn)
+        settings_btn = QPushButton("外观")
+        settings_btn.setToolTip("外观与设置")
         settings_btn.clicked.connect(self._open_settings)
         title_bar.addWidget(settings_btn)
-        self.expand_area_btn = QPushButton("展开")
-        self.expand_area_btn.setAccessibleName("展开任务区")
-        self.expand_area_btn.setToolTip("展开到当前屏幕，再点一次还原")
-        self.expand_area_btn.clicked.connect(self._toggle_workspace_size)
-        title_bar.addWidget(self.expand_area_btn)
-
-        close_btn = QPushButton("×")
-        close_btn.setObjectName("iconBtn")
-        close_btn.setFixedSize(48, 28)
-        close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        close_btn.setText("隐藏")
-        close_btn.setToolTip("隐藏到屏幕边缘（固定显示时也可用）")
-        close_btn.clicked.connect(self._hide_window)
-        title_bar.addWidget(close_btn)
         panel_layout.addLayout(title_bar)
-        if self.config.get("theme") == "forest":
-            panel_layout.addSpacing(16)
 
         self.motto_banner = MottoBanner()
         self.motto_banner.changed.connect(self._on_motto_changed)
@@ -701,23 +678,11 @@ class EdgeDockWindow(QWidget):
             self.forest.lower()
         self.motto_letter = MottoLetterPopup(self)
 
-        progress_row = QHBoxLayout()
-        progress_row.setSpacing(8)
-        self.progress_label = QLabel("")
+        self.progress_label = QLabel()
         self.progress_label.setObjectName("progressLabel")
-        if cosmos:
-            self.orbit_progress = GalaxyOrbitProgress()
-            self.progress_bar = None
-            progress_row.addWidget(self.progress_label, 0)
-            progress_row.addWidget(self.orbit_progress, 1)
-        else:
-            self.orbit_progress = None
-            self.progress_bar = QProgressBar()
-            self.progress_bar.setTextVisible(False)
-            self.progress_bar.setRange(0, 100)
-            progress_row.addWidget(self.progress_label, 0)
-            progress_row.addWidget(self.progress_bar, 1)
-        panel_layout.addLayout(progress_row)
+        self.orbit_progress = None
+        self.progress_bar = None
+        panel_layout.addWidget(self.progress_label)
 
         self.status_label = QLabel("")
         self.status_label.setObjectName("statusLabel")
@@ -753,7 +718,10 @@ class EdgeDockWindow(QWidget):
         if self.forest:
             self.forest.lower()
 
-        input_row = QHBoxLayout()
+        composer = QFrame()
+        composer.setObjectName("composer")
+        input_row = QHBoxLayout(composer)
+        input_row.setContentsMargins(8, 2, 5, 2)
         input_row.setSpacing(8)
         self.input_edit = QTextEdit()
         self.input_edit.setAcceptRichText(False)
@@ -774,15 +742,14 @@ class EdgeDockWindow(QWidget):
         self.quick_btn.clicked.connect(self._quick_add)
         input_row.addWidget(self.quick_btn)
         action_row = input_row
-        self.create_group_btn = QPushButton("新建任务组")
-        self.create_group_btn.setObjectName("primaryBtn")
-        self.create_group_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.create_group_btn.clicked.connect(self._create_task_group)
-        action_row.addWidget(self.create_group_btn)
-        self.more_btn = QPushButton("更多操作")
+        self.more_btn = QPushButton("•••")
+        self.more_btn.setAccessibleName("更多操作")
+        self.more_btn.setToolTip("新建任务组、归档和窗口操作")
         self.more_btn.setObjectName("iconBtn")
         self.more_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.more_menu = QMenu(self)
+        self.more_menu = QMenu(self.more_btn)
+        self.create_group_btn = self.more_menu.addAction("新建任务组…")
+        self.create_group_btn.triggered.connect(self._create_task_group)
         self.send_btn = self.more_menu.addAction("AI 拆分输入的计划")
         self.send_btn.triggered.connect(self._on_submit)
         self.archive_btn = self.more_menu.addAction("打开归档")
@@ -793,13 +760,18 @@ class EdgeDockWindow(QWidget):
         self.clear_done_action.triggered.connect(self._clear_done)
         self.clear_all_action = self.more_menu.addAction("归档全部任务")
         self.clear_all_action.triggered.connect(self._clear_all)
+        self.more_menu.addSeparator()
+        self.expand_area_btn = self.more_menu.addAction("展开任务区")
+        self.expand_area_btn.triggered.connect(self._toggle_workspace_size)
+        self.more_menu.addAction("切换自动隐藏").triggered.connect(self._toggle_auto_hide)
+        self.more_menu.addAction("隐藏到边缘").triggered.connect(self._hide_window)
         self.more_btn.setMenu(self.more_menu)
         action_row.addWidget(self.more_btn)
         self.resize_handle = ResizeHandle(self)
         self._grip_footer = action_row
         self._grip_header = title_bar
         self._position_resize_handle()
-        panel_layout.addLayout(action_row)
+        panel_layout.addWidget(composer)
 
         self.regroup_btn = self.regroup_action
         self._update_archive_btn()
@@ -951,6 +923,9 @@ class EdgeDockWindow(QWidget):
             self.expand()
 
     def resizeEvent(self, event) -> None:
+        if getattr(self, "panel", None) and self.panel.layout():
+            inset = max(10, min(54, (self.width()-370)//9))
+            self.panel.layout().setContentsMargins(inset, max(24,min(72,self.height()//10)), inset, max(30,self.height()//15))
         if self.galaxy_bg:
             self.galaxy_bg.setGeometry(self.rect())
             self._stack_galaxy_background()
@@ -966,6 +941,9 @@ class EdgeDockWindow(QWidget):
         current_theme = self.config.get("theme")
         if current_theme in ("forest", "cosmos"):
             shaped = bool(self.config.get("waves", True))
+            if current_theme == "forest" and shaped:
+                self.setMask(woodland_edges(self.width(), self.height(), self.config.get("dock_edge","right"))[1])
+                return
             if current_theme == "forest":
                 path = forest_outline(self.width(), self.height(), shaped, self.config.get("dock_edge","right"))
             else:
@@ -989,7 +967,7 @@ class EdgeDockWindow(QWidget):
         if app.styleSheet() != tooltip_style:
             app.setStyleSheet(tooltip_style)
         qss = theme.panel_qss(self._palette, opacity)
-        if self.config.get("theme") == "forest":
+        if self.config.get("theme") in ("cosmos","forest"):
             qss += "\nQFrame#panel { background: transparent; border: none; }\n"
         qss += f"\nQLabel#taskTitleLabel {{ font-size: {int(self.config.get('task_font', 15))}px; }}\n"
         if isinstance(self.panel, GlassPanel):
@@ -1012,7 +990,7 @@ class EdgeDockWindow(QWidget):
                 )
         else:
             self.setStyleSheet("")
-            if self.config.get("theme") == "forest":
+            if self.config.get("theme") in ("cosmos","forest"):
                 self.panel.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
                 self.panel.setStyleSheet(qss)
                 self.scroll.setStyleSheet("QScrollArea#taskScroll { background: transparent; border: none; }")
@@ -1022,11 +1000,16 @@ class EdgeDockWindow(QWidget):
                 self.scroll.viewport().setStyleSheet(
                     f"background: {self._palette['task_area_bg']}; border: none;"
                 )
-        if self.config.get("theme") == "forest":
+        if self.config.get("theme") in ("forest","cosmos"):
             alpha = round(255 * self.config.get("forest_task_shade", 28) / 100)
             self.scroll.viewport().setStyleSheet(f"background-color: rgba(10, 30, 32, {alpha}); border: none;")
         input_style = theme.group_header_controls_qss(self._palette)["add_field"]
         self.input_edit.setStyleSheet(input_style + "QTextEdit#groupAddField {" + theme.task_type_style(self.config) + "}")
+        self.input_edit.setStyleSheet("QTextEdit#groupAddField {background: transparent; border: none; padding: 3px; color: "
+                                      + self._palette["text"] + "; " + theme.task_type_style(self.config) + "}")
+        composer = self.panel.findChild(QFrame, "composer")
+        composer.setStyleSheet("QFrame#composer {background: "+ self._palette["field_bg"] +
+                               "; border: 1px solid "+self._palette["card_border"]+"; border-radius: 20px;}")
         self._refresh_task_rows_theme()
         self._apply_motto()
         if self.forest:
@@ -1403,6 +1386,11 @@ class EdgeDockWindow(QWidget):
             self._set_status("已固定显示，窗口不会自动隐藏")
             self.expand()
         self._update_tray_tooltip()
+
+    def _choose_theme(self, name):
+        if name != self.config["theme"]:
+            self._on_settings_saved(dict(self.config, theme=name))
+            self._save_config()
 
     def _open_settings(self) -> None:
         dlg = SettingsDialog(self)
@@ -1844,6 +1832,7 @@ class EdgeDockWindow(QWidget):
                 self.progress_label.setText(f"已完成 {done}/{total}")
                 if self.progress_bar:
                     self.progress_bar.setValue(int(done / total * 100))
+        self.progress_label.setText(f"今日任务　{done} / {total} 已完成")
         if self.forest:
             self.forest.progress(done, total, any(self._group_fully_done(group["id"]) for group in self.groups))
             if self.stars_label:

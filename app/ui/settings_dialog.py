@@ -139,7 +139,7 @@ class SettingsDialog(QDialog):
         self.task_shade = QSpinBox()
         self.task_shade.setRange(0, 100)
         self.task_shade.setSuffix("%")
-        appearance.addRow("林地任务底色", self.task_shade)
+        appearance.addRow("场景任务底色", self.task_shade)
         self.waves_check = QCheckBox("使用主题专属窗口轮廓")
         self.motion_check = QCheckBox("开启环境动画")
         self.compact_check = QCheckBox("精简显示，留出更多任务空间")
@@ -355,7 +355,7 @@ class SettingsDialog(QDialog):
     def _sync_controls(self) -> None:
         immersive = self._current_theme_name() in ("forest", "cosmos")
         if hasattr(self, "waves_check"):
-            self.task_shade.setEnabled(self._current_theme_name() == "forest")
+            self.task_shade.setEnabled(immersive)
             self.waves_check.setEnabled(immersive)
         blur_enabled = not immersive
         if hasattr(self, "blur_combo"):

@@ -2,7 +2,7 @@
 import math
 from functools import lru_cache
 from pathlib import Path
-from PyQt6.QtGui import QTransform
+from PyQt6.QtGui import QCursor, QRegion, QTransform
 
 from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer
 from PyQt6.QtGui import (QColor, QLinearGradient, QPainter, QPainterPath,
@@ -10,45 +10,41 @@ from PyQt6.QtGui import (QColor, QLinearGradient, QPainter, QPainterPath,
 from PyQt6.QtWidgets import QWidget
 
 
+@lru_cache(maxsize=1)
+def canopy():
+    return QPixmap(str(Path(__file__).with_name("canopy.png")))
+
+
 @lru_cache(maxsize=16)
 def woodland_edges(width, height, edge):
-    sideways = edge in ("left", "right")
-    across, depth = (height, width) if sideways else (width, height)
-    body = QPainterPath()
-    body.moveTo(17, 0)
-    body.lineTo(across-17, 0)
-    body.quadTo(across-14, depth*.45, across-20, depth-18)
-    body.quadTo(across-22, depth-4, across-44, depth-4)
-    body.lineTo(44, depth-4)
-    body.quadTo(18, depth-4, 18, depth-24)
-    body.quadTo(25, depth*.55, 17, 0)
+    body = QPainterPath(QPointF(135, 55))
+    body.cubicTo(310,25,600,47,769,67)
+    body.quadTo(869,73,854,195)
+    body.cubicTo(833,377,869,570,841,672)
+    body.quadTo(825,755,749,751)
+    body.cubicTo(515,744,301,766,140,735)
+    body.quadTo(49,721,59,624)
+    body.cubicTo(74,430,44,310,61,168)
+    body.quadTo(61,65,135,55)
     body.closeSubpath()
-    wood = QPainterPath()
-    wood.setFillRule(Qt.FillRule.WindingFill)
-    for side in (0, 1):
-        def point(inset, distance):
-            return QPointF(across-inset if side else inset, depth*distance)
-        for start in (.05,.29,.54,.76):
-            branch = QPainterPath(point(22,start))
-            branch.quadTo(point(8,start+.06),point(9,start+.13))
-            branch.quadTo(point(11,start+.16),point(4,start+.19))
-            branch.quadTo(point(14,start+.16),point(13,start+.12))
-            branch.quadTo(point(14,start+.09),point(25,start+.055))
-            branch.closeSubpath()
-            fork = QPainterPath(point(12,start+.13))
-            fork.quadTo(point(2,start+.11),point(1,start+.075))
-            fork.quadTo(point(5,start+.105),point(13,start+.12))
-            fork.closeSubpath()
-            wood = wood.united(branch).united(fork)
-    transform = {"top": QTransform(), "bottom": QTransform(1,0,0,-1,0,height),
-                 "left": QTransform(0,1,1,0,0,0),
-                 "right": QTransform(0,1,-1,0,width,0)}[edge]
-    return transform.map(body.united(wood)), transform.map(wood)
+    # Extend the scene to the docking edge while keeping foliage upright.
+    seams = {"top": QRectF(123,0,655,80), "bottom": QRectF(135,713,618,87),
+             "left": QRectF(0,160,80,474), "right": QRectF(824,160,76,474)}
+    seam = QPainterPath()
+    seam.addRoundedRect(seams[edge].adjusted(-2,-2,2,2),2,2)
+    body = QTransform.fromScale(width/900,height/800).map(body.united(seam))
+    region = QRegion(body.toFillPolygon().toPolygon())
+    leaves = canopy().scaled(width,height,Qt.AspectRatioMode.IgnoreAspectRatio,
+                             Qt.TransformationMode.SmoothTransformation)
+    region = region.united(QRegion(leaves.mask()))
+    return body, region
 
 
 def forest_outline(w, h, organic, edge="right"):
     if organic:
-        return woodland_edges(w,h,edge)[0]
+        path = QPainterPath()
+        path.addRegion(woodland_edges(w,h,edge)[1])
+        return path
     path = QPainterPath()
     path.addRoundedRect(QRectF(0,0,w,h),22,22)
     return path
@@ -135,23 +131,47 @@ class Forest(QWidget):
         width, height = self.width(), self.height()
         edge = self.config.get("dock_edge", "right")
         shaped = self.config.get("waves", True)
-        painter.setClipPath(forest_outline(width,height,shaped,edge))
+        painter.save()
+        painter.setClipPath(woodland_edges(width,height,edge)[0] if shaped else forest_outline(width,height,False))
         painter.drawPixmap(self.rect(), self.landscape)
         painter.save()
         painter.scale(width/900, height/800)
         painter.setPen(Qt.PenStyle.NoPen)
-        for index in range(180):
-            water_y = 366+(index*47+self.phase*5)%383
+        local = self.mapFromGlobal(QCursor.pos())
+        pointer = QPointF(local.x()*900/width, local.y()*800/height)
+        interactive = self.timer.isActive() and self.rect().contains(local)
+        wave = max(0, self.flash_until-self.phase) if self.config.get("celebration_enabled", True) else 0
+        for index in range(330):
+            water_y = 361+(index*47.31+self.phase*(4+index%5))%394
+            depth = (water_y-330)/420
             center = 575+115*math.sin((water_y-310)/67)+max(0,water_y-390)*.18
             water_x = center+math.sin(index*73)*(water_y-330)*.22
-            light = (1+math.sin(self.phase+index))*.5
-            painter.fillRect(QRectF(water_x, water_y, 2+light*9, 1),
-                             QColor(213,226,186,int(25+light*61)))
-        for index in range(76 + min(self.done*2,24)):
-            left = (index*173.3+10*math.sin(self.phase*.5+index))%900
-            top = (index*71.7+7*math.cos(self.phase*.65+index))%800
-            pulse = (1+math.sin(self.phase*1.6+index))*.5
-            glow(painter,left,top,3+3*pulse,QColor(245,229,155,int(85*pulse)))
+            distance = math.hypot(pointer.x()-water_x,pointer.y()-water_y)
+            wake = max(0,1-distance/100) if interactive else 0
+            shimmer = (.5+.5*math.sin(self.phase*2.3+index*.83+water_y*.06))**3
+            length = (2+depth*14)*(1+shimmer+wake)
+            painter.fillRect(QRectF(water_x-length/2,water_y,length,.7+depth),
+                             QColor(216,238,209,min(250,int(34+155*shimmer+50*wake))))
+            if index%6 == 0 and shimmer>.66:
+                painter.fillRect(QRectF(water_x-.65,water_y-3*shimmer,1.3,6*shimmer),
+                                 QColor(255,247,203,int(218*shimmer)))
+        for index in range(158 + min(self.done*3,36)):
+            near = index%3 == 0
+            left = (index*173.3+17*math.sin(self.phase*.71+index))%900
+            top = (index*71.7+12*math.cos(self.phase*.61+index))%800
+            if index%4 == 0:
+                top = 385+(index*79.3+self.phase*4)%337
+                left = 575+115*math.sin((top-310)/67)+(top-390)*.18+math.cos(index)*85
+            if interactive:
+                pull = .35*max(0,1-math.hypot(pointer.x()-left,pointer.y()-top)/130)
+                left += (pointer.x()-left)*pull
+                top += (pointer.y()-top)*pull
+            pulse = (.5+.5*math.sin(self.phase*(1.5+index%4*.2)+index))**1.4
+            top -= wave*(8+index%24)
+            glow(painter,left,top,(8 if near else 4)+3*pulse,
+                 QColor(245,224,135,min(255,int(55+138*pulse+35*wave))))
+            painter.setBrush(QColor(255,245,185,int(85+160*pulse)))
+            painter.drawEllipse(QPointF(left,top),1.35 if near else .72,1.1 if near else .65)
         for index in range(45):
             age = (self.phase*.042+index*.618)%1
             painter.save()
@@ -163,5 +183,6 @@ class Forest(QWidget):
         if self.lit:
             glow(painter,701,327,32+3*math.sin(self.phase),QColor(255,226,147,150))
         painter.restore()
+        painter.restore()
         if shaped:
-            painter.fillPath(woodland_edges(width,height,edge)[1], QColor("#45584b"))
+            painter.drawPixmap(self.rect(),canopy())

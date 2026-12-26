@@ -22,7 +22,7 @@ COSMOS_THEME: dict[str, Any] = {
     "btn_bg": "rgba(255, 255, 255, 0.10)",
     "btn_hover": "rgba(255, 255, 255, 0.16)",
     "icon_hover": "rgba(126, 180, 255, 0.18)",
-    "card_bg": "#222B54",
+    "card_bg": "transparent",
     "card_hover": "#2D3868",
     "card_border": "rgba(255, 255, 255, 0.20)",
     "task_area_bg": "#131832",

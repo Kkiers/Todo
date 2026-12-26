@@ -5,6 +5,8 @@ from __future__ import annotations
 import math
 import random
 from dataclasses import dataclass
+from pathlib import Path
+from PyQt6.QtGui import QPixmap
 
 from PyQt6.QtCore import QPointF, Qt, QTimer
 from PyQt6.QtGui import (
@@ -96,6 +98,7 @@ class GalaxyBackgroundWidget(QWidget):
 
     def __init__(self, parent: QWidget | None = None, config: GalaxyConfig | None = None):
         super().__init__(parent)
+        self.starfield = QPixmap(str(Path(__file__).with_name("stardust.png")))
         self._cfg = config or GalaxyConfig()
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
 
@@ -276,10 +279,24 @@ class GalaxyBackgroundWidget(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
         br = self._brightness
-        self._paint_sky(painter, w, h, br)
+        painter.drawPixmap(self.rect(), self.starfield)
         self._paint_nebulae(painter, w, h, br)
         self._paint_milky_way(painter, w, h, br)
         self._paint_particles(painter, br)
+        painter.save()
+        for lane in range(6):
+            age = (self._time*(.22+lane*.016)+lane*.618)%1
+            left = (w*(.25+(lane*.131)% .71))-age*w*.25
+            top = h*(.12+(lane*.173)% .7)+age*h*.13
+            head = QPointF(left,top)
+            tail = head + QPointF(w*.064,-h*.029)
+            gradient = QLinearGradient(head,tail)
+            gradient.setColorAt(0,QColor(243,232,255))
+            gradient.setColorAt(1,QColor(166,193,255,0))
+            painter.setOpacity(math.sin(age*math.pi)**2)
+            painter.setPen(QPen(QBrush(gradient),1.6))
+            painter.drawLine(head,tail)
+        painter.restore()
         self._paint_mouse_glow(painter, w, h, br)
         if self._meteor:
             self._paint_meteor(painter, self._meteor)
