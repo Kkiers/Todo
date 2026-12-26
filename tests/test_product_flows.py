@@ -1,4 +1,4 @@
-"""回归测试：手工建组、长任务、波浪窗口、归档恢复与设置。"""
+"""回归测试：手工建组、长任务、主题窗口轮廓、归档恢复与设置。"""
 
 import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -16,7 +16,7 @@ from app import config
 from app.config import DEFAULT_CONFIG
 from app.services.task_store import load_task_data, save_task_data
 from app.ui import main_window, theme
-from app.ui.forest import outline
+from app.ui.forest import cosmos_outline, outline
 from app.ui.main_window import EdgeDockWindow, TaskRow
 from app.ui.settings_dialog import SettingsDialog
 
@@ -67,6 +67,10 @@ class ProductFlowTests(unittest.TestCase):
         self.assertTrue(mask.contains(QPoint(self.window.width() // 2, self.window.height() // 2)))
         self.assertNotEqual(outline(460, 740, True).toFillPolygon().toPolygon(),
                             outline(460, 740, False).toFillPolygon().toPolygon())
+
+    def test_forest_and_cosmos_have_distinct_window_shapes(self):
+        self.assertNotEqual(outline(460, 740, True).toFillPolygon().toPolygon(),
+                            cosmos_outline(460, 740, True).toFillPolygon().toPolygon())
 
     def test_empty_group_can_be_created_and_survives_reload(self):
         class Dialog:

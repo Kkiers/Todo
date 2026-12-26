@@ -57,7 +57,7 @@ from app.ui import theme
 from app.ui.archive_dialog import ArchiveDialog
 from app.ui.galaxy_background import GalaxyBackgroundWidget, GalaxyConfig
 from app.ui.firework import celebrate_at
-from app.ui.forest import Forest, outline
+from app.ui.forest import Forest, cosmos_outline, forest_outline
 from app.ui.galaxy_progress import GalaxyOrbitProgress
 from app.ui.glass_panel import GlassPanel, InkFogOverlay
 from app.ui.motto_banner import MottoBanner
@@ -927,8 +927,10 @@ class EdgeDockWindow(QWidget):
         super().resizeEvent(event)
 
     def _apply_window_mask(self) -> None:
-        if self.config.get("theme") in ("forest", "cosmos"):
-            path = outline(self.width(), self.height(), bool(self.config.get("waves", True)))
+        current_theme = self.config.get("theme")
+        if current_theme in ("forest", "cosmos"):
+            shape = forest_outline if current_theme == "forest" else cosmos_outline
+            path = shape(self.width(), self.height(), bool(self.config.get("waves", True)))
             self.setMask(QRegion(path.toFillPolygon().toPolygon()))
         else:
             self.clearMask()

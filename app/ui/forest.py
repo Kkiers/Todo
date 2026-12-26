@@ -8,34 +8,61 @@ from PyQt6.QtGui import (QColor, QLinearGradient, QPainter, QPainterPath,
 from PyQt6.QtWidgets import QWidget
 
 
-def outline(w, h, waves):
-    """整个顶层窗口的轮廓，不在矩形窗口内另画装饰线。"""
+def forest_outline(w, h, organic):
+    """森林主题使用树冠与山脊构成的顶层窗口轮廓。"""
     path = QPainterPath()
-    if not waves:
+    if not organic:
         path.addRoundedRect(QRectF(0, 0, w, h), 22, 22)
         return path
 
-    path.moveTo(42, 5)
-    path.cubicTo(w*.31, 20, w*.6, 0, w-40, 6)
-    path.quadTo(w-5, 6, w-5, 38)
-
-    def edge(points):
-        for target_x, target_y in points:
-            previous = path.currentPosition()
-            middle = (previous.y()+target_y)/2
-            path.cubicTo(previous.x(), middle, target_x, middle, target_x, target_y)
-
-    edge([(w-inset, h*ratio) for inset, ratio in
-          [(31,.16),(3,.27),(24,.39),(7,.46),(33,.63),(4,.76),(26,.84),(6,.94)]])
-    path.cubicTo(w-6,h, w*.87,h, w*.78,h-24)
-    path.cubicTo(w*.68,h-46, w*.61,h-2, w*.49,h-2)
-    path.cubicTo(w*.4,h-2, w*.34,h-41, w*.21,h-20)
-    path.cubicTo(w*.11,h, 5,h, 5,h*.93)
-    edge([(10,h*.88),(32,h*.78),(4,h*.68),(26,h*.54),(6,h*.43),
-          (34,h*.29),(3,h*.13),(15,38)])
-    path.quadTo(16, 3, 42, 5)
+    path.moveTo(50, 7)
+    path.cubicTo(w*.18, 1, w*.24, 20, w*.34, 11)
+    path.cubicTo(w*.45, -1, w*.55, 17, w*.66, 8)
+    path.cubicTo(w*.78, -1, w*.86, 10, w-46, 7)
+    path.cubicTo(w-15, 4, w-5, 19, w-7, 52)
+    path.cubicTo(w-10, h*.18, w-28, h*.23, w-13, h*.31)
+    path.cubicTo(w+2, h*.39, w-34, h*.48, w-16, h*.58)
+    path.cubicTo(w-2, h*.67, w-27, h*.76, w-10, h*.87)
+    path.cubicTo(w-5, h*.92, w-9, h*.96, w-42, h-14)
+    path.cubicTo(w*.82, h-3, w*.76, h-28, w*.64, h-15)
+    path.cubicTo(w*.55, h-5, w*.49, h-35, w*.38, h-19)
+    path.cubicTo(w*.28, h-4, w*.21, h-29, w*.10, h-12)
+    path.cubicTo(13, h-5, 5, h-24, 8, h*.89)
+    path.cubicTo(13, h*.79, 28, h*.72, 14, h*.62)
+    path.cubicTo(-1, h*.52, 30, h*.43, 13, h*.34)
+    path.cubicTo(2, h*.26, 24, h*.18, 10, h*.11)
+    path.cubicTo(3, 30, 14, 8, 50, 7)
     path.closeSubpath()
     return path
+
+
+def cosmos_outline(w, h, flowing):
+    """星河主题使用流动、轻盈的波纹轮廓。"""
+    path = QPainterPath()
+    if not flowing:
+        path.addRoundedRect(QRectF(0, 0, w, h), 22, 22)
+        return path
+    path.moveTo(38, 5)
+    path.cubicTo(w*.30, 17, w*.63, -2, w-38, 6)
+    path.quadTo(w-4, 8, w-5, 42)
+    for inset, ratio in [(25,.18),(4,.30),(28,.43),(5,.56),(24,.70),(5,.84),(18,.94)]:
+        previous = path.currentPosition()
+        target = QPointF(w-inset, h*ratio)
+        middle = (previous.y()+target.y())/2
+        path.cubicTo(previous.x(), middle, target.x(), middle, target.x(), target.y())
+    path.cubicTo(w-5, h, w*.72, h-3, w*.50, h-2)
+    path.cubicTo(w*.28, h-2, 5, h, 5, h*.93)
+    for inset, ratio in [(22,.82),(4,.69),(26,.55),(6,.40),(23,.26),(7,.12)]:
+        previous = path.currentPosition()
+        target = QPointF(inset, h*ratio)
+        middle = (previous.y()+target.y())/2
+        path.cubicTo(previous.x(), middle, target.x(), middle, target.x(), target.y())
+    path.quadTo(10, 5, 38, 5)
+    path.closeSubpath()
+    return path
+
+
+outline = forest_outline
 
 def glow(p, x, y, radius, color):
     gradient = QRadialGradient(QPointF(x, y), radius)

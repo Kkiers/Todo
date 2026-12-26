@@ -136,7 +136,7 @@ class SettingsDialog(QDialog):
         self.opacity_spin.setSingleStep(0.05)
         form.addRow("窗口不透明度", self.opacity_spin)
 
-        self.waves_check = QCheckBox("使用手绘波浪边缘")
+        self.waves_check = QCheckBox("使用主题专属窗口轮廓")
         self.motion_check = QCheckBox("开启环境动画")
         self.compact_check = QCheckBox("精简显示，留出更多任务空间")
         form.addRow("外观", self.waves_check)
